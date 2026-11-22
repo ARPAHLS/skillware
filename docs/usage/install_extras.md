@@ -74,12 +74,12 @@ Union of non-core `requirements` from every skill in the category.
 | `data_engineering` | `data_engineering/novelty_extractor`, `data_engineering/semantic_web_proxy`, `data_engineering/synthetic_generator`, `data_engineering/telemetry_normalizer`, `data_engineering/unit_normalizer` | `fastembed`, `numpy`, `trafilatura>=2.0.0` |
 | `defi` | `defi/evm_reader`, `defi/evm_tx_handler`, `defi/token_security_scanner` | `web3>=6.0.0` |
 | `dev_tools` | `dev_tools/issue_resolver` | *(none today)* |
-| `finance` | `finance/ephemeral_wallet`, `finance/uk_companies_house_handler`, `finance/wallet_screening` | `eth_account` |
+| `finance` | `finance/ephemeral_wallet`, `finance/uk_companies_house_handler`, `finance/wallet_screening` | *(none today)* |
 | `linguistics` | `linguistics/korean_slang` | *(none today)* |
 | `monitoring` | `monitoring/token_limiter`, `monitoring/kpi_gate`, `monitoring/rpc_health_probe` | *(none today)* |
 | `networking` | `networking/geo_ip_rotator` | *(none today)* |
 | `office` | `office/gmail_handler`, `office/pdf_form_filler`, `office/web_form_mapper` | `pymupdf` |
-| `optimization` | `optimization/context_optimizer`, `optimization/prompt_rewriter` | `fastembed`, `numpy` |
+| `optimization` | `optimization/context_optimizer`, `optimization/prompt_compressor` | `fastembed`, `numpy` |
 | `security` | `security/deceptive_ui_guard`, `security/deepfake_guard`, `security/prompt_injection_firewall` | `numpy`, `pillow` |
 | `wellness` | `wellness/mental_coach` | `google-genai` |
 
@@ -123,7 +123,7 @@ One extra per bundled registry skill. Naming: `{category}_{skill_name}` (registr
 | `office_pdf_form_filler` | `office/pdf_form_filler` | `pymupdf` | |
 | `office_web_form_mapper` | `office/web_form_mapper` | *(none today)* | Use this extra in docs and installs |
 | `optimization_context_optimizer` | `optimization/context_optimizer` | `fastembed`, `numpy` | Local embedding model (~50 MB on first use) |
-| `optimization_prompt_rewriter` | `optimization/prompt_rewriter` | *(none today)* | Use this extra in docs and installs |
+| `optimization_prompt_compressor` | `optimization/prompt_compressor` | *(none today)* | Use this extra in docs and installs |
 | `security_prompt_injection_firewall` | `security/prompt_injection_firewall` | *(none today)* | Offline-only; no runtime deps |
 | `security_deceptive_ui_guard` | `security/deceptive_ui_guard` | *(none today)* | Offline HTML analysis; optional url fetch uses `requests` (core) |
 | `security_deceptive_ui_guard_render` | `security/deceptive_ui_guard` | `playwright` | Optional headless Playwright computed-style diffing (v0.2.0) |
@@ -140,7 +140,7 @@ Empty extras (`[]`) are intentional — always use the per-skill extra in docume
 
 | Extra | Purpose | Packages |
 | :--- | :--- | :--- |
-| `all` | Deduped union of **all** bundled skill runtime deps (non-core) | `biopython>=1.83`, `eth_account`, `fastembed`, `google-genai`, `numpy`, `onnxruntime`, `pillow`, `pymupdf`, `python-pptx>=1.0.0`, `rembg>=2.0.0`, `trafilatura>=2.0.0`, `web3>=6.0.0` |
+| `all` | Deduped union of **all** bundled skill runtime deps (non-core) | `biopython>=1.83`, `fastembed`, `google-genai`, `numpy`, `onnxruntime`, `pillow`, `pymupdf`, `python-pptx>=1.0.0`, `rembg>=2.0.0`, `trafilatura>=2.0.0`, `web3>=6.0.0` |
 | `agents` | Union of all agent SDK extras | `google-genai`, `anthropic`, `openai` |
 | `dev` | Clone-repo lint, test, typecheck, and security tools | `pytest`, `pytest-mock`, `pytest-asyncio`, `flake8`, `black`, `ruff`, `bandit`, `pip-audit`, `mypy` |
 
