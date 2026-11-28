@@ -22,7 +22,8 @@ def test_load_skill_not_found():
 
 
 def test_load_skill_registry_has_manifest():
-    old_bundle = SkillLoader.load_skill("optimization/prompt_rewriter")
+    with pytest.warns(DeprecationWarning):
+        old_bundle = SkillLoader.load_skill("optimization/prompt_rewriter")
     new_bundle = SkillLoader.load_skill("optimization/prompt_compressor")
     assert new_bundle["manifest"].get("name") == old_bundle["manifest"].get("name")
     assert new_bundle["manifest"].get("name") == "optimization/prompt_compressor"
@@ -48,8 +49,7 @@ def test_load_skill_module_import_error_after_preflight(tmp_path, monkeypatch):
     skill_dir = tmp_path / "skills" / "demo" / "hidden_import"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: demo/hidden_import\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: demo/hidden_import\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -181,8 +181,7 @@ def test_discover_skill_class_requires_exactly_one_subclass(tmp_path, monkeypatc
     skill_dir = tmp_path / "skills" / "broken" / "no_class"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: broken/no_class\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: broken/no_class\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -198,8 +197,7 @@ def test_discover_skill_class_rejects_multiple_subclasses(tmp_path, monkeypatch)
     skill_dir = tmp_path / "skills" / "broken" / "two_classes"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: broken/two_classes\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: broken/two_classes\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -234,8 +232,7 @@ def test_flat_skill_skips_identity_validation(tmp_path, monkeypatch):
     skill_dir = tmp_path / "skills" / "my_flat_skill"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: different_from_path\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: different_from_path\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -256,8 +253,7 @@ def test_registry_layout_mismatch_warns(tmp_path, monkeypatch):
     skill_dir = tmp_path / "skills" / "finance" / "bad_manifest"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: finance/wrong_name\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: finance/wrong_name\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -277,8 +273,7 @@ def test_registry_layout_missing_name_warns(tmp_path, monkeypatch):
     skill_dir = tmp_path / "skills" / "office" / "no_name"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "version: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "version: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -322,8 +317,7 @@ def test_resolve_skill_from_project_skills_dir(tmp_path, monkeypatch):
     skill_dir = tmp_path / "skills" / "local_skill"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: local_skill\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: local_skill\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -344,8 +338,7 @@ def test_resolve_skill_from_env_path(tmp_path, monkeypatch):
     skill_dir = root / "env_skill"
     skill_dir.mkdir(parents=True)
     (skill_dir / "manifest.yaml").write_text(
-        "name: env_skill\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: env_skill\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (skill_dir / "skill.py").write_text(
@@ -368,8 +361,7 @@ def test_resolve_skill_prefers_env_over_cwd_legacy(tmp_path, monkeypatch):
     env_skill = env_root / "shared_id"
     env_skill.mkdir(parents=True)
     (env_skill / "manifest.yaml").write_text(
-        "name: from_env\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: from_env\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (env_skill / "skill.py").write_text(
@@ -383,8 +375,7 @@ def test_resolve_skill_prefers_env_over_cwd_legacy(tmp_path, monkeypatch):
     cwd_skill = tmp_path / "skills" / "shared_id"
     cwd_skill.mkdir(parents=True)
     (cwd_skill / "manifest.yaml").write_text(
-        "name: from_cwd\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: from_cwd\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (cwd_skill / "skill.py").write_text(
@@ -409,8 +400,7 @@ def test_resolve_skill_prefers_cwd_over_env_in_configured_mode(tmp_path, monkeyp
     env_skill = env_root / "shared_id"
     env_skill.mkdir(parents=True)
     (env_skill / "manifest.yaml").write_text(
-        "name: from_env\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: from_env\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (env_skill / "skill.py").write_text(
@@ -425,8 +415,7 @@ def test_resolve_skill_prefers_cwd_over_env_in_configured_mode(tmp_path, monkeyp
     cwd_skill = project_dir / "skills" / "shared_id"
     cwd_skill.mkdir(parents=True)
     (cwd_skill / "manifest.yaml").write_text(
-        "name: from_cwd\nversion: 0.1.0\ndescription: test\n"
-        "parameters:\n  type: object\n  properties: {}\n",
+        "name: from_cwd\nversion: 0.1.0\ndescription: test\nparameters:\n  type: object\n  properties: {}\n",
         encoding="utf-8",
     )
     (cwd_skill / "skill.py").write_text(
@@ -554,7 +543,10 @@ def test_adapters_normalize_empty_parameters():
     }
     assert SkillLoader.to_bedrock_tool(empty_bundle)["toolSpec"]["inputSchema"][
         "json"
-    ] == {"type": "object", "properties": {}}
+    ] == {
+        "type": "object",
+        "properties": {},
+    }
     gem_decl = SkillLoader.to_gemini_tool(empty_bundle).function_declarations[0]
     assert gem_decl.parameters.type.name == "OBJECT"
 

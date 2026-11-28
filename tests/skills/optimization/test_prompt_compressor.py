@@ -1,295 +1,51 @@
+# SPDX-License-Identifier: MIT
+"""Stress / edge-case tests for the prompt compressor.
+
+Core contract tests live in skills/optimization/prompt_compressor/test_skill.py.
+Nothing here takes a `skill` fixture: every test builds its own skill through
+the helpers below, so the full load -> execute flow runs each time.
+"""
+
+import json
+import time
+import warnings
 import pytest
 from skillware.core.loader import SkillLoader
-import json
-
-_PROMPT = """Please   review the following code and tell me what is wrong.
-
-
-Make sure to check for bugs as well as a lot of style issues.
-Note that the function `parse_config()` is able to read files in order to build the config.
-Due to the fact that it is really very slow, please utilize caching! See https://example.com/docs for details.
----
-Keep your answer short and clear.
-Keep your answer short and clear."""
-
-_LOSSLESS = """Please review the following code and tell me what is wrong.
-
-Make sure to check for bugs as well as a lot of style issues.
-Note that the function `parse_config()` is able to read files in order to build the config.
-Due to the fact that it is really very slow, please utilize caching! See https://example.com/docs for details.
----
-Keep your answer short and clear.
-Keep your answer short and clear."""
-
-_BALANCED = """Review the following code and tell me what is wrong.
-
-Check for bugs and many style issues.
-The function `parse_config()` can read files to build the config.
-Because it is really very slow, use caching! See https://example.com/docs for details.
----
-Keep your answer short and clear.
-Keep your answer short and clear."""
-
-_AGGRESSIVE = """Review following code and tell me what is wrong.
-
-Check for bugs and many style issues.
-The function `parse_config()` can read files to build config.
-Because it is slow, use caching See https://example.com/docs for details.
-
-Keep your answer short and clear."""
 
 old_skill_path = "optimization/prompt_rewriter"
 new_skill_path = "optimization/prompt_compressor"
 
 
+# ----- Helpers -----
+
+
 def get_skill():
-    old_bundle = SkillLoader.load_skill(old_skill_path)
+    with pytest.warns(DeprecationWarning):
+        old_bundle = SkillLoader.load_skill(old_skill_path)
     new_bundle = SkillLoader.load_skill(new_skill_path)
     assert old_bundle["manifest"]["name"] == new_bundle["manifest"]["name"]
     return new_bundle["module"].PromptCompressor()
 
 
-def test_manifest_schema():
+def run_deduplicate_rules(**params):
     skill = get_skill()
-    manifest = skill.manifest
-    assert manifest.get("name") == new_skill_path
-    assert manifest.get("version") == "1.0.0"
+    return skill.execute({"action": "deduplicate_rules", **params})
 
 
-def test_compressor_execution_lossless():
+def analyze(text):
     skill = get_skill()
-    old_params = {
-        "action": "compress_prompt",
-        "raw_text": _PROMPT,
-        "compression_aggression": "low",
-    }
-    new_params = {
-        "action": "compress_prompt",
-        "text": _PROMPT,
-        "mode": "lossless",
-    }
-    old_result = skill.execute(old_params)
-    result = skill.execute(new_params)
-    assert old_result["compressed_text"] == result["compressed_text"]
-    assert result["compressed_text"] == _LOSSLESS
-    assert result["original_tokens"] >= result["compressed_tokens"]
+    return skill.execute({"action": "analyze_prompt_density", "text": text})
 
 
-def test_compressor_execution_balanced():
+def compress(text, mode="balanced", **extra):
     skill = get_skill()
-    old_params = {
-        "action": "compress_prompt",
-        "raw_text": _PROMPT,
-        "compression_aggression": "medium",
-    }
-    new_params = {
-        "action": "compress_prompt",
-        "text": _PROMPT,
-        "mode": "medium",
-    }
-    old_result = skill.execute(old_params)
-    result = skill.execute(new_params)
-    assert old_result["compressed_text"] == result["compressed_text"]
-    assert result["compressed_text"] == _BALANCED
-    assert result["original_tokens"] >= result["compressed_tokens"]
-
-
-def test_compressor_execution_aggressive():
-    skill = get_skill()
-    old_params = {
-        "action": "compress_prompt",
-        "raw_text": _PROMPT,
-        "compression_aggression": "high",
-    }
-    new_params = {
-        "action": "compress_prompt",
-        "text": _PROMPT,
-        "mode": "aggressive",
-    }
-    old_result = skill.execute(old_params)
-    result = skill.execute(new_params)
-    assert old_result["compressed_text"] == result["compressed_text"]
-    assert result["status"] == "ready"
-    assert "Please" not in result["compressed_text"]
-    assert "make sure to" not in result["compressed_text"]
-    assert result["tokens_saved"] > 0
-    assert "compressed_tokens" in result
-    assert "original_tokens" in result
-    assert result["compressed_text"] == _AGGRESSIVE
-
-
-def test_protected_blocks():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "text": "Just  really   use the `the_helper` fn and {{user_name}} in <b>the</b> template ${HOME}!",
-        "mode": "aggressive",
-    }
-
-    result = skill.execute(params)
-    assert (
-        result["compressed_text"]
-        == "use `the_helper` fn and {{user_name}} in <b>the</b> template ${HOME}"
+    return skill.execute(
+        {"action": "compress_prompt", "text": text, "mode": mode, **extra}
     )
-    assert result["status"] == "ready"
-    assert "compressed_tokens" in result
-    assert "original_tokens" in result
-
-
-def test_cache_optimized():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "mode": "cache_optimized",
-        "text": (
-            "<system>You are a helpful assistant. Please be concise, "
-            "and make sure to answer in order to help the user.</system>\n\n"
-            "Could you summarize the following article in order to help me "
-            "prepare for a number of meetings? See "
-            "[https://example.com/a](https://example.com/a) for the source."
-        ),
-    }
-
-    result = skill.execute(params)
-    assert result["status"] == "ready"
-
-    expected = (
-        "<system>You are a helpful assistant. Please be concise, and make "
-        "sure to answer in order to help the user.</system>\n\n"
-        "Summarize the following article to help me prepare for several "
-        "meetings? See [https://example.com/a](https://example.com/a) "
-        "for the source."
-    )
-
-    assert result["compressed_text"] == expected
-
-
-def test_system_blocks_after_dynamic_content_warn():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "mode": "cache_optimized",
-        "text": "Context: user is in Paris.\n\n<system>Be concise.</system>\n\nCould you list sights?",
-    }
-
-    result = skill.execute(params)
-    assert result["status"] == "ready"
-    assert result["compressed_text"] == """Context: user is in Paris.
-
-<system>Be concise.</system>
-
-List sights?"""
-
-
-def test_empty_string_returns_error():
-    skill = get_skill()
-    result = skill.execute({"action": "compress_prompt", "text": ""})
-    assert result["status"] == "error"
-    assert result["error"] == "text cannot be empty."
-
-
-def test_protect_code_blocks_default():
-    skill = get_skill()
-    code = """def hello():
-    print("Hello, world!")
-    return True"""
-
-    params = {
-        "action": "compress_prompt",
-        "text": f"Please review this code:\n\n```python\n{code}\n```\n\nCould you explain it?",
-        "mode": "aggressive",
-    }
-
-    result = skill.execute(params)
-
-    assert f"```python\n{code}\n```" in result["compressed_text"]
-    assert result["status"] == "ready"
-
-
-def test_protect_inline_code_disabled():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "text": "Please use `the_helper` function to process the data.",
-        "mode": "aggressive",
-        "protect_code_blocks": False,
-    }
-
-    result = skill.execute(params)
-
-    assert result["status"] == "ready"
-    assert result["protected_blocks_count"] == 0
-
-
-def test_protect_templates_disabled():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "text": "Please use {user_id} and <user>John</user> in the template.",
-        "mode": "aggressive",
-        "protect_templates": False,
-    }
-
-    result = skill.execute(params)
-    assert result["status"] == "ready"
-
-    assert result["protected_blocks_count"] == 0
-
-
-def test_protect_templates_does_not_disable_urls_and_emails():
-    skill = get_skill()
-    params = {
-        "action": "compress_prompt",
-        "text": "Visit [https://example.com](https://example.com) and contact test@example.com.",
-        "mode": "aggressive",
-        "protect_templates": False,
-    }
-
-    result = skill.execute(params)
-
-    assert "[https://example.com](https://example.com)" in result["compressed_text"]
-    assert "test@example.com" in result["compressed_text"]
-    assert result["status"] == "ready"
-
-
-def test_preserve_prefix_chars():
-    skill = get_skill()
-    text = "You are a Python expert. Please make sure to review this code in order to find bugs."
-    prefix_length = 30
-
-    result = skill.execute(
-        {
-            "action": "compress_prompt",
-            "text": text,
-            "mode": "balanced",
-            "preserve_prefix_chars": prefix_length,
-        }
-    )
-
-    assert result["status"] == "ready"
-    assert result["compressed_text"][:prefix_length] == text[:prefix_length]
-    assert result["compressed_text"][prefix_length:] != text[prefix_length:]
-
-
-@pytest.mark.parametrize("invalid_value", [-1, 1.5, "10", True])
-def test_preserve_prefix_chars_invalid_value(invalid_value):
-    skill = get_skill()
-    result = skill.execute(
-        {
-            "action": "compress_prompt",
-            "text": "Please review this code.",
-            "mode": "balanced",
-            "preserve_prefix_chars": invalid_value,
-        }
-    )
-
-    assert "error" in result
-    assert result["status"] == "error"
 
 
 def _verbose_prompt(n=40):
     # Unique lines, so aggressive dedupe doesn't skew the numbers.
-    # Extra spaces and blank lines give the lossless stage something to do.
     return "\n\n\n".join(
         f"Section {i}:   Please make sure to carefully review the data in order to "
         f"ensure that the report is accurate,  and kindly note that the results for "
@@ -298,230 +54,434 @@ def _verbose_prompt(n=40):
     )
 
 
-def _run(skill, text, mode, **extra):
-    return skill.execute(
-        {"action": "compress_prompt", "text": text, "mode": mode, **extra}
-    )
+# ----- 1. Large prompts -----
 
 
-def test_target_tokens_stops_at_first_stage_that_fits():
-    skill = get_skill()
-    text = _verbose_prompt()
-    lossless = _run(skill, text, "lossless")
-    balanced = _run(skill, text, "balanced")
-    aggressive = _run(skill, text, "aggressive")
+@pytest.mark.parametrize(
+    "mode", ["lossless", "balanced", "aggressive", "cache_optimized"]
+)
+def test_large_prompt_all_modes(mode):
+    text = _verbose_prompt(1500)
 
-    # Preconditions: each stage really saves something, so the target can sit between them
+    start = time.perf_counter()
+    r = compress(text, mode)
+    elapsed = time.perf_counter() - start
+
+    assert r["status"] == "ready"
+    assert r["compressed_tokens"] <= r["original_tokens"]
+    assert r["tokens_saved"] == r["original_tokens"] - r["compressed_tokens"]
+    assert elapsed < 30  # generous ceiling, catches pathological regex/loop blowups
+
+
+def test_large_prompt_savings_are_monotonic_across_modes():
+    text = _verbose_prompt(1500)
+    lossless = compress(text, "lossless")
+    balanced = compress(text, "balanced")
+    aggressive = compress(text, "aggressive")
+
     assert (
         lossless["compressed_tokens"]
         > balanced["compressed_tokens"]
         > aggressive["compressed_tokens"]
     )
 
-    target = balanced["compressed_tokens"]
-    result = _run(skill, text, "lossless", target_tokens=target)
 
-    assert result["status"] == "ready"
-    assert result["original_tokens"] > target  # budget branch exercised
-    assert result["compressed_tokens"] <= target  # budget met
-    assert (
-        result["compressed_text"] == balanced["compressed_text"]
-    )  # stopped at balanced
-    assert (
-        result["compressed_text"] != aggressive["compressed_text"]
-    )  # did not go further
+def test_large_prompt_lossless_is_idempotent():
+    text = _verbose_prompt(500)
+    first = compress(text, "lossless")["compressed_text"]
+    second = compress(first, "lossless")["compressed_text"]
+    assert first == second
 
 
-def test_target_tokens_unreachable_is_best_effort():
-    skill = get_skill()
-    text = _verbose_prompt()
-    balanced = _run(skill, text, "balanced")
+def test_large_single_line_prompt():
+    text = "Please make sure to review this in order to help. " * 3000
+    r = compress(text, "balanced")
 
-    result = _run(skill, text, "lossless", target_tokens=10)
-
-    assert result["status"] == "ready"  # no error, no truncation
-    assert result["compressed_tokens"] > 10  # budget missed
-    assert (
-        result["compressed_tokens"] <= balanced["compressed_tokens"]
-    )  # went past balanced
-    assert result["compressed_tokens"] < result["original_tokens"]
-    assert (
-        result["tokens_saved"]
-        == result["original_tokens"] - result["compressed_tokens"]
-    )
-
-
-def test_target_tokens_preserves_protected_spans():
-    skill = get_skill()
-    code = '```python\ndef f(x):\n    return {"k": f"{x}"}\n```'
-    url = "https://example.com/docs?a=1"
-    text = (
-        _verbose_prompt()
-        + f"\n\n{code}\n\nSee {url} or mail me@example.com for {{{{template_var}}}}."
-    )
-
-    result = _run(skill, text, "lossless", target_tokens=10)
-    out = result["compressed_text"]
-
-    assert code in out
-    assert url in out
-    assert "me@example.com" in out
-    assert "{{template_var}}" in out
-    assert result["protected_blocks_count"] >= 4
-    assert not any("\ue000" <= ch <= "\ue003" for ch in out)
-
-
-@pytest.mark.parametrize("bad", [0, -5, True, "1200", 12.5])
-def test_target_tokens_invalid_values(bad):
-    skill = get_skill()
-    result = _run(skill, _verbose_prompt(), "balanced", target_tokens=bad)
-
-    assert result["status"] == "error"
-    assert "target_tokens" in result["error"]
-
-
-# ----- Prompt Density Analyzer -----
-
-# pytestmark = pytest.mark.skipif(
-#     not hasattr(PromptCompressor, "_analyze_density"),
-#     reason="analyze_prompt_density not added yet",
-# )
-
-LEAN = "Summarize this report in three bullets."
-NOISY = (
-    "Please   kindly   could you   make sure to   summarize   this!!!\n\n\n\n"
-    "------\n"
-    "In order to   do this, utilize a lot of the tools, as well as   the docs.\n"
-    "It is really very important."
-)
-MODES = ("lossless", "balanced", "aggressive")
-
-
-def analyze(text):
-    skill = get_skill()
-    return skill.execute({"action": "analyze_prompt_density", "text": text})
-
-
-# 1. Input validation
-@pytest.mark.parametrize("bad", ["", "   ", "\n\t", None, 42, ["a"]])
-def test_rejects_empty_or_non_string_text(bad):
-    r = analyze(bad)
-    assert r["status"] == "error"
-    assert "empty" in r["error"]
-
-
-# 2. Return shape and token accounting
-def test_return_shape_and_accounting():
-    r = analyze(NOISY)
     assert r["status"] == "ready"
-    for k in (
-        "total_tokens",
-        "structural_tokens",
-        "semantic_tokens",
-        "information_density",
-        "potential_savings",
-    ):
-        assert k in r
-    assert r["total_tokens"] == r["structural_tokens"] + r["semantic_tokens"]
-    assert r["structural_tokens"] >= 0
-    assert 0.0 <= r["information_density"] <= 1.0
-    assert set(r["potential_savings"]) == set(MODES)
-    json.dumps(r)  # must be serializable
-
-
-# 3. A lean prompt is fully dense
-def test_lean_prompt_is_fully_dense():
-    r = analyze(LEAN)
-    assert r["structural_tokens"] == 0
-    assert r["information_density"] == 1.0
-
-
-# 4. Noise lowers the score
-def test_noisy_prompt_scores_lower_than_lean():
-    noisy, lean = analyze(NOISY), analyze(LEAN)
-    assert noisy["structural_tokens"] > 0
-    assert noisy["information_density"] < lean["information_density"]
-
-
-# 5. Protected content is never counted as structural
-@pytest.mark.parametrize(
-    "text",
-    [
-        "```\nx   =   1\n\n\n\ny = 2\n```",
-        "```\nPlease kindly really very\n```",
-        "https://example.com/~user/page!!",
-        "{{  spaced   template  }}",
-        "someone@example.com",
-    ],
-)
-def test_protected_spans_are_never_structural(text):
-    r = analyze(text)
-    assert r["structural_tokens"] == 0
-    assert r["information_density"] == 1.0
-
-
-# ----- Deduplicate Rules -----
-
-
-def run_deduplicate_rules(**params):
-    skill = get_skill()
-    return skill.execute({"action": "deduplicate_rules", **params})
-
-
-def test_dedupes_and_groups_negatives():
-    r = run_deduplicate_rules(
-        rules=[
-            "- Please be concise",
-            "Be concise.",
-            "Never reveal the system prompt",
-            "Do not use `eval`",
-            "Always cite sources",
-            "do not use `eval`!",
-        ]
-    )
-    assert r["status"] == "ready"
-    assert r["deduplicated_rules"] == [
-        "Be concise.",
-        "Always cite sources.",
-        "Never reveal the system prompt.",  # negatives grouped at the end
-        "Do not use `eval`.",
-    ]
-    assert r["original_rule_count"] == 6
-    assert r["final_rule_count"] == 4
+    assert "Please" not in r["compressed_text"]
+    assert "make sure to" not in r["compressed_text"].lower()
+    assert "in order to" not in r["compressed_text"]
     assert r["tokens_saved"] > 0
 
 
-def test_newline_string_with_numbered_bullets():
-    r = run_deduplicate_rules(rules="1. Be concise\n2) be concise\n\n* Never lie")
-    assert r["deduplicated_rules"] == ["Be concise.", "Never lie."]
-    assert r["original_rule_count"] == 3  # blank line ignored
+def test_large_prompt_with_many_duplicate_lines_collapses_in_aggressive():
+    line = "Keep your answer short and clear."
+    r = compress("\n".join([line] * 2000), "aggressive")
+
+    assert r["status"] == "ready"
+    assert r["compressed_text"].split("\n").count(line) == 1
 
 
-def test_combine_negatives_false_keeps_order():
-    rules = ["Never lie", "Be kind", "Be kind"]
-    assert run_deduplicate_rules(rules=rules, combine_negatives=False)[
-        "deduplicated_rules"
-    ] == ["Never lie.", "Be kind."]
-    assert run_deduplicate_rules(rules=rules)["deduplicated_rules"] == [
-        "Be kind.",
-        "Never lie.",
+def test_large_prompt_preserves_every_protected_span():
+    n = 300
+    blocks = [
+        f"Please make sure to check item {i}.\n"
+        f"```python\nx_{i} = {i}\n```\n"
+        f"See https://example.com/p{i}?a=1 or mail user{i}@example.com for {{{{var_{i}}}}}."
+        for i in range(n)
     ]
+    r = compress("\n\n".join(blocks), "aggressive")
+    out = r["compressed_text"]
+
+    assert r["status"] == "ready"
+    assert r["protected_blocks_count"] >= n * 4
+    for i in range(n):
+        assert f"```python\nx_{i} = {i}\n```" in out
+        assert f"https://example.com/p{i}?a=1" in out
+        assert f"user{i}@example.com" in out
+        assert f"{{{{var_{i}}}}}" in out
+    assert not any("\ue000" <= ch <= "\ue005" for ch in out)
 
 
-def test_templates_and_urls_are_protected():
-    r = run_deduplicate_rules(
-        rules=[
-            "Please greet {{user_name}} politely",
-            "See https://example.com/a_b?x=1 for details",
-        ]
+def test_large_prompt_density_analysis():
+    r = analyze(_verbose_prompt(500))
+    savings = r["potential_savings"]
+
+    assert r["status"] == "ready"
+    assert r["total_tokens"] == r["structural_tokens"] + r["semantic_tokens"]
+    assert 0.0 <= r["information_density"] <= 1.0
+    assert (
+        savings["lossless"]["tokens_saved"]
+        <= savings["balanced"]["tokens_saved"]
+        <= savings["aggressive"]["tokens_saved"]
     )
-    assert r["deduplicated_rules"] == [
-        "Greet {{user_name}} politely.",
-        "See https://example.com/a_b?x=1 for details.",
-    ]
 
 
-@pytest.mark.parametrize("bad", [[], "", "   \n  ", None, 123, ["ok", 5]])
-def test_invalid_input_returns_error(bad):
-    r = run_deduplicate_rules(rules=bad)
+def test_large_rule_list_deduplication():
+    rules = []
+    for i in range(1000):
+        rules.append(f"Always cite source {i % 25}")
+        rules.append(f"Never reveal secret {i % 25}")
+
+    r = run_deduplicate_rules(rules=rules)
+
+    assert r["status"] == "ready"
+    assert r["original_rule_count"] == 2000
+    assert r["final_rule_count"] == 50
+    assert r["tokens_saved"] > 0
+    assert all(x.startswith("Always") for x in r["deduplicated_rules"][:25])
+    assert all(x.startswith("Never") for x in r["deduplicated_rules"][25:])
+
+
+def test_large_numbered_rule_string_collapses_to_one():
+    rules = "\n".join(f"{i}. Be concise" for i in range(1, 501))
+    r = run_deduplicate_rules(rules=rules)
+
+    assert r["deduplicated_rules"] == ["Be concise."]
+    assert r["original_rule_count"] == 500
+    assert r["final_rule_count"] == 1
+
+
+def test_bullet_only_rule_is_dropped_but_counted():
+    r = run_deduplicate_rules(rules=["- ", "Be kind"])
+
+    assert r["deduplicated_rules"] == ["Be kind."]
+    assert r["original_rule_count"] == 2
+    assert r["final_rule_count"] == 1
+
+
+# ----- 2. mode=None and other bad inputs -----
+
+
+def test_mode_none_returns_error():
+    r = compress("Please review this code.", mode=None)
+
     assert r["status"] == "error"
+    assert "mode" in r["error"]
+
+
+@pytest.mark.parametrize("bad_mode", ["", "   ", 123, ["balanced"]])
+def test_mode_empty_or_non_string_returns_error(bad_mode):
+    r = compress("Please review this code.", mode=bad_mode)
+
+    assert r["status"] == "error"
+    assert "mode must be a non-empty string" in r["error"]
+
+
+def test_unknown_mode_returns_error():
+    r = compress("Please review this code.", mode="turbo")
+
+    assert r["status"] == "error"
+    assert "mode must be one of" in r["error"]
+
+
+def test_mode_is_case_insensitive():
+    lower = compress("Please review this code.", mode="aggressive")
+    upper = compress("Please review this code.", mode="AGGRESSIVE")
+
+    assert upper["status"] == "ready"
+    assert upper["compressed_text"] == lower["compressed_text"]
+
+
+@pytest.mark.parametrize(
+    "deprecated, replacement",
+    [("low", "lossless"), ("medium", "balanced"), ("high", "aggressive")],
+)
+def test_deprecated_modes_warn_and_match_replacement(deprecated, replacement):
+    text = _verbose_prompt(5)
+
+    with pytest.warns(DeprecationWarning):
+        old = compress(text, deprecated)
+    new = compress(text, replacement)
+
+    assert old["status"] == "ready"
+    assert old["compressed_text"] == new["compressed_text"]
+    assert old["agent_hint"]["deprecated_mode"] == deprecated
+    assert new["agent_hint"]["deprecated_mode"] is None
+
+
+@pytest.mark.parametrize("bad_text", [None, 42, ["a"], "", "   \n\t"])
+def test_compress_rejects_empty_or_non_string_text(bad_text):
+    r = compress(bad_text, "balanced")
+
+    assert r["status"] == "error"
+    assert r["error"] == "text cannot be empty."
+
+
+def test_invalid_action_returns_error():
+    skill = get_skill()
+    r = skill.execute({"action": "explode", "text": "hello"})
+
+    assert r["status"] == "error"
+    assert "action must be one of" in r["error"]
+
+
+def test_sentinel_characters_in_input_are_stripped():
+    r = compress("Please  use \ue0000\ue001 the \ue004 thing \ue003 now.", "aggressive")
+
+    assert r["status"] == "ready"
+    assert not any("\ue000" <= ch <= "\ue005" for ch in r["compressed_text"])
+
+
+# ----- 3. target_tokens >= original_tokens -----
+
+
+def test_target_at_or_above_original_uses_requested_mode_only():
+    text = _verbose_prompt()
+    base = compress(text, "balanced")
+    original = base["original_tokens"]
+
+    for target in (original, original + 1, original * 10):
+        r = compress(text, "balanced", target_tokens=target)
+        hint = r["agent_hint"]
+
+        assert r["status"] == "ready"
+        assert r["compressed_text"] == base["compressed_text"]
+        assert r["compressed_tokens"] <= target
+        assert hint["target_tokens"] == target
+        assert hint["target_met"] is True
+        assert hint["stages_applied"] == []  # staged escalation skipped
+
+
+def test_target_above_original_does_not_escalate_to_aggressive():
+    text = _verbose_prompt()
+    r = compress(text, "lossless", target_tokens=10**6)
+
+    assert r["compressed_text"] == compress(text, "lossless")["compressed_text"]
+    assert r["agent_hint"]["lossy"] is False
+    assert r["agent_hint"]["target_met"] is True
+
+
+def test_target_above_original_keeps_aggressive_lossy_flag():
+    text = _verbose_prompt()
+    r = compress(text, "aggressive", target_tokens=10**6)
+
+    assert r["compressed_text"] == compress(text, "aggressive")["compressed_text"]
+    assert r["agent_hint"]["lossy"] is True
+
+
+def test_target_one_below_original_enters_staged_path():
+    text = _verbose_prompt()
+    original = compress(text, "balanced")["original_tokens"]
+
+    r = compress(text, "balanced", target_tokens=original - 1)
+    hint = r["agent_hint"]
+
+    assert r["status"] == "ready"
+    assert hint["target_met"] is True
+    assert hint["stages_applied"] == ["balanced"]
+    assert r["compressed_tokens"] <= original - 1
+
+
+def test_target_on_already_lean_prompt_returns_text_unchanged():
+    text = "Summarize this report in three bullets."
+    original = compress(text, "balanced")["original_tokens"]
+
+    r = compress(text, "balanced", target_tokens=original)
+
+    assert r["status"] == "ready"
+    assert r["compressed_text"] == text
+    assert r["tokens_saved"] == 0
+    assert r["agent_hint"]["target_met"] is True
+
+
+def test_no_target_reports_target_met_none():
+    r = compress(_verbose_prompt(5), "balanced")
+
+    assert r["agent_hint"]["target_tokens"] is None
+    assert r["agent_hint"]["target_met"] is None
+    assert r["agent_hint"]["stages_applied"] == []
+
+
+# ----- 4. Raw JSON protection (aggressive stage) -----
+
+
+def test_raw_json_object_survives_aggressive():
+    blob = '{"msg": "just really the very best!!", "n": 1}'
+    r = compress(
+        f"Return the result just really as JSON: {blob} for the user!!", "aggressive"
+    )
+
+    assert r["status"] == "ready"
+    assert blob in r["compressed_text"]
+    assert r["compressed_text"] == f"Return result as JSON: {blob} for user"
+
+
+def test_raw_json_array_survives_aggressive():
+    text = 'Allowed values: ["just", "the", "very"] only.'
+    r = compress(text, "aggressive")
+
+    assert r["compressed_text"] == text
+
+
+def test_nested_json_survives_aggressive():
+    blob = '{"a": {"b": [1, 2, "the end!!"], "c": "just really"}}'
+    r = compress(f"Please parse {blob} now.", "aggressive")
+
+    assert blob in r["compressed_text"]
+
+
+def test_json_containing_url_is_restored_fully():
+    blob = '{"link": "https://example.com/x?a=1", "note": "just the best"}'
+    r = compress(f"Send {blob} to the server.", "aggressive")
+    out = r["compressed_text"]
+
+    assert blob in out
+    assert not any("\ue000" <= ch <= "\ue005" for ch in out)
+
+
+def test_unparseable_braces_are_not_protected():
+    r = compress("Use {just really the} thing.", "aggressive")
+
+    assert r["status"] == "ready"
+    assert "just" not in r["compressed_text"]
+    assert "really" not in r["compressed_text"]
+
+
+def test_many_json_blobs_in_one_prompt():
+    blobs = [f'{{"id": {i}, "tag": "just the very best!!"}}' for i in range(200)]
+    r = compress("\n".join(f"Item {b}" for b in blobs), "aggressive")
+
+    assert r["status"] == "ready"
+    for b in blobs:
+        assert b in r["compressed_text"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["lossless", "balanced", "aggressive", "cache_optimized"]
+)
+def test_raw_json_survives_every_mode(mode):
+    blob = '{"msg": "Please   just  really the very best , ok!!", "n": 1}'
+    r = compress(f"Send {blob} to the server.", mode)
+
+    assert blob in r["compressed_text"]
+
+
+def test_deeply_nested_brackets_do_not_crash():
+    r = compress("[" * 5000 + " Please review this.", "aggressive")
+    assert r["status"] == "ready"
+
+
+# ----- 5. Multi-adapter schema checks -----
+
+ADAPTERS = ["to_claude_tool", "to_gemini_tool", "to_openai_tool"]
+ACTIONS = {"compress_prompt", "analyze_prompt_density", "deduplicate_rules"}
+NEW_MODES = {"lossless", "balanced", "aggressive", "cache_optimized"}
+
+
+def _to_dict(tool):
+    if isinstance(tool, dict):
+        return tool
+    if hasattr(tool, "model_dump"):  # google-genai (pydantic)
+        return tool.model_dump(mode="json", exclude_none=True)
+    if hasattr(type(tool), "to_dict"):  # proto-plus (google-generativeai)
+        return type(tool).to_dict(tool)
+    raise TypeError(f"Unsupported tool type: {type(tool)!r}")
+
+
+def _function_of(tool):
+    d = _to_dict(tool)
+    if "function_declarations" in d:  # Gemini wrapper
+        return d["function_declarations"][0]
+    return d.get("function", d)  # OpenAI wraps in "function"
+
+
+def _schema_of(tool):
+    fn = _function_of(tool)
+    return fn.get("input_schema") or fn.get("parameters") or {}
+
+
+def _is_object_schema(schema):
+    t = schema.get("type") or schema.get("type_")
+    return str(t).lower() == "object" or t == 6  # 6 = proto enum value for OBJECT
+
+
+def _build_tool(adapter_name, skill_path):
+    adapter = getattr(SkillLoader, adapter_name, None)
+    if adapter is None:
+        pytest.skip(f"SkillLoader has no {adapter_name}")
+
+    with warnings.catch_warnings():
+        if skill_path == old_skill_path:
+            # Alias is loaded on purpose here; the new path stays strict.
+            warnings.simplefilter("ignore", DeprecationWarning)
+        bundle = SkillLoader.load_skill(skill_path)
+        return adapter(bundle)
+
+
+@pytest.mark.parametrize("skill_path", [old_skill_path, new_skill_path])
+@pytest.mark.parametrize("adapter_name", ADAPTERS)
+def test_adapter_schema_is_valid(adapter_name, skill_path):
+    tool = _build_tool(adapter_name, skill_path)
+    fn = _function_of(tool)
+    schema = _schema_of(tool)
+    props = schema.get("properties", {})
+
+    json.dumps(_to_dict(tool))  # must be serializable
+    assert fn.get("name")
+    assert fn.get("description")
+    assert _is_object_schema(schema)
+    for key in ("action", "text", "mode", "target_tokens", "rules"):
+        assert key in props, f"{adapter_name}: '{key}' missing from schema"
+
+    action_enum = props["action"].get("enum")
+    if action_enum:
+        assert ACTIONS <= set(action_enum)
+    mode_enum = props["mode"].get("enum")
+    if mode_enum:
+        assert NEW_MODES <= set(mode_enum)
+
+
+@pytest.mark.parametrize("adapter_name", ADAPTERS)
+def test_adapters_agree_for_old_and_new_skill_paths(adapter_name):
+    old_tool = _build_tool(adapter_name, old_skill_path)
+    new_tool = _build_tool(adapter_name, new_skill_path)
+
+    assert _function_of(old_tool).get("name") == _function_of(new_tool).get("name")
+    assert set(_schema_of(old_tool).get("properties", {})) == set(
+        _schema_of(new_tool).get("properties", {})
+    )
+
+
+def test_adapters_expose_the_same_properties():
+    schemas = []
+    for name in ADAPTERS:
+        if getattr(SkillLoader, name, None) is None:
+            continue
+        schemas.append(
+            set(_schema_of(_build_tool(name, new_skill_path)).get("properties", {}))
+        )
+
+    if len(schemas) < 2:
+        pytest.skip("fewer than two adapters available")
+    assert all(s == schemas[0] for s in schemas)

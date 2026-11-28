@@ -1,4 +1,7 @@
+# SPDX-License-Identifier: MIT
+
 import os
+import json
 import re
 from typing import Any, Dict, List
 import warnings
@@ -113,6 +116,10 @@ _INTENSIFIERS_RE = re.compile(
     r"(?<![\w'-])(?:just|really|very|basically|actually|simply|quite|in fact)(?![\w'-])[ \t]*",
     re.IGNORECASE,
 )
+
+_JSON_OPEN, _JSON_CLOSE = "\ue004", "\ue005"
+_JSON_SENT_RE = re.compile(r"\ue004(\d+)\ue005")
+
 # Lowercase articles only: spares sentence-initial "The" and things like "Vitamin A".
 _ARTICLES_RE = re.compile(r"(?<![\w'-])(?:a|an|the)(?![\w'-])[ \t]+")
 _DECOR_PUNCT_RE = re.compile(r"(?<=\S)\*+|\*+(?=\S)|[!~]+")
@@ -146,6 +153,15 @@ class PromptCompressor(BaseSkill):
             - error: Error description when validation fails.
     """
 
+    def __init__(self):
+        super().__init__()
+        try:
+            import tiktoken
+
+            self.encoding = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            self.encoding = None
+
     VALID_ACTIONS = {"compress_prompt", "analyze_prompt_density", "deduplicate_rules"}
 
     VALID_MODES = {
@@ -171,9 +187,7 @@ class PromptCompressor(BaseSkill):
         if not text:
             return 0
         try:
-            import tiktoken
-
-            return len(tiktoken.get_encoding("cl100k_base").encode(text))
+            return len(self.encoding.encode(text))
         except Exception:
             return max(1, round((len(text) / 4 + len(text.split()) * 1.3) / 2))
 
@@ -237,26 +251,43 @@ class PromptCompressor(BaseSkill):
             out.append(line)
         return "\n".join(out)
 
+    @staticmethod
+    def _protect_json(text: str, store: List[str], o: str, c: str) -> str:
+        """Protect valid raw JSON objects/arrays; unparseable braces are left alone."""
+        decoder, out, i = json.JSONDecoder(), [], 0
+        while i < len(text):
+            if text[i] in "{[":
+                try:
+                    _, end = decoder.raw_decode(text, i)
+                except (ValueError, RecursionError):
+                    end = None
+                if end:
+                    store.append(text[i:end])
+                    out.append(f"{o}{len(store) - 1}{c}")
+                    i = end
+                    continue
+            out.append(text[i])
+            i += 1
+        return "".join(out)
+
     def _compress_body(self, text: str, mode: str) -> str:
         # Level 1: lossless whitespace normalization (keeps lists/paragraphs intact)
-        text = self._lossless(self, text)
+        text = self._lossless(text)
 
         # Level 2: filler removal + verbose phrase rewriting
         if mode in ("balanced", "aggressive", "cache_optimized"):
-            text = self._balanced(self, text)
+            text = self._balanced(text)
 
         # Level 3: lossy trimming
         if mode == "aggressive":
-            text = self._aggressive(self, text)
+            text = self._aggressive(text)
 
         # Cleanup artifacts left by removals and return
-        return self._cleanup(self, text)
+        return self._cleanup(text)
 
-    @staticmethod
     def _lossless(self, text: str) -> str:
         return self._normalize_ws(text)
 
-    @staticmethod
     def _balanced(self, text: str) -> str:
         # The delete regex consumes the first letter of the following word,
         # which can hide an adjacent filler ("Please make sure to ...").
@@ -269,21 +300,18 @@ class PromptCompressor(BaseSkill):
         text = _REWRITE_RE.sub(self._rewrite_sub, text)
         return text
 
-    @staticmethod
     def _aggressive(self, text: str) -> str:
         text = _HRULE_RE.sub("", text)
         text = _DECOR_PUNCT_RE.sub("", text)
         text = _INTENSIFIERS_RE.sub("", text)
         text = _ARTICLES_RE.sub("", text)
         text = re.sub(r"\.{2,}", ".", text)
-        text = self._dedupe_lines(text)
-        return text
+        return self._dedupe_lines(text)
 
-    @staticmethod
     def _cleanup(self, text: str) -> str:
         text = re.sub(r"[ \t]+([,.;:?])", r"\1", text)
         text = re.sub(r"([,;:])\1+", r"\1", text)
-        return self._lossless(self, text)
+        return self._lossless(text)
 
     def execute(self, params: Dict[str, Any]) -> Any:
         action = params.get("action", "compress_prompt")
@@ -303,7 +331,12 @@ class PromptCompressor(BaseSkill):
         text = params.get("text", params.get("raw_text", ""))
         requested_mode = params.get(
             "mode", params.get("compression_aggression", "balanced")
-        ).lower()
+        )
+
+        if not isinstance(requested_mode, str) or not requested_mode.strip():
+            return {"status": "error", "error": "mode must be a non-empty string"}
+
+        requested_mode = requested_mode.lower()
 
         if not isinstance(text, str) or not text.strip():
             return {"status": "error", "error": "text cannot be empty."}
@@ -349,7 +382,7 @@ class PromptCompressor(BaseSkill):
             text = text[preserve_prefix_chars:]
 
         # Remove existing sentinel characters only from the compressible portion.
-        text = re.sub(r"[\ue000-\ue003]", "", text)
+        text = re.sub(r"[\ue000-\ue005]", "", text)
 
         warns: List[str] = []
         store: List[str] = []
@@ -365,6 +398,8 @@ class PromptCompressor(BaseSkill):
                 return f"{_SYS_OPEN}{len(store) - 1}{_SYS_CLOSE}"
 
             text = _SYSTEM_BLOCK_RE.sub(_protect_sys, text)
+
+        text = self._protect_json(text, store, _GEN_OPEN, _GEN_CLOSE)
 
         # 2. Protect other important content
         protect_code_blocks = params.get("protect_code_blocks", True)
@@ -433,7 +468,7 @@ class PromptCompressor(BaseSkill):
         best_compressed = ""
         best_token_count = float("inf")
         compressed = None
-        target_met = None
+        target_met = target_tokens and original_tokens <= target_tokens
         stages_applied = None
 
         if target_tokens and 0 < target_tokens < original_tokens:
@@ -504,7 +539,7 @@ class PromptCompressor(BaseSkill):
                 "stages_applied": (
                     stages_applied if stages_applied and target_tokens else []
                 ),
-                "target_met": target_met if target_tokens else None,
+                "target_met": target_met,
                 "warnings": warns,
                 "lossy": bool(
                     mode == self.VALID_MODES["aggressive"]
@@ -533,6 +568,7 @@ class PromptCompressor(BaseSkill):
         # Protected spans (code, templates, URLs) are never counted as structural.
         store: List[str] = []
         work = text
+        work = self._protect_json(work, store, _GEN_OPEN, _GEN_CLOSE)
         for p in (
             _OTHER_PROTECT_PATTERNS
             + _CODE_PROTECT_PATTERNS
@@ -569,10 +605,11 @@ class PromptCompressor(BaseSkill):
 
     def _canonical_rule(self, raw: str) -> str:
         """Normalize one rule: strip bullets, filler, whitespace; protect code/templates."""
-        text = re.sub(r"[\ue000-\ue003]", "", raw)
+        text = re.sub(r"[\ue000-\ue005]", "", raw)
         text = _BULLET_RE.sub("", text)
 
         store: List[str] = []
+        text = self._protect_json(text, store, _GEN_OPEN, _GEN_CLOSE)
         for p in (
             _OTHER_PROTECT_PATTERNS
             + _CODE_PROTECT_PATTERNS
@@ -582,9 +619,9 @@ class PromptCompressor(BaseSkill):
 
         text = self._normalize_ws(text)
         text = self._balanced(
-            self, text
+            text
         )  # drops "please", "make sure to", rewrites verbose phrases
-        text = self._cleanup(self, text)
+        text = self._cleanup(text)
         text = self._restore(text, store).strip().rstrip(".;").strip()
         if not text:
             return ""

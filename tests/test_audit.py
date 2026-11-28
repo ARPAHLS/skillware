@@ -13,14 +13,17 @@ import pytest
 from skillware import SkillContext, verify_audit_log
 from skillware.audit import GENESIS_HASH, REDACTED
 
+SKILL_ID = "optimization/prompt_compressor"
+
+
+def _params(text: str, **extra: Any) -> Dict[str, Any]:
+    return {"text": text, "mode": "lossless", **extra}
+
 
 def test_zero_overhead_when_audit_disabled() -> None:
-    ctx = SkillContext(skills=["optimization/prompt_rewriter"])
+    ctx = SkillContext(skills=[SKILL_ID])
     assert ctx._audit is None
-    res = ctx.execute(
-        "optimization/prompt_rewriter",
-        {"raw_text": "Summarize quarterly results", "compression_aggression": "low"},
-    )
+    res = ctx.execute(SKILL_ID, _params("Summarize quarterly results"))
     assert isinstance(res, dict)
 
 
@@ -29,14 +32,14 @@ def test_on_dispatch_hook_success_and_error(tmp_path: Path) -> None:
     log_path = tmp_path / "audit" / "events.jsonl"
 
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         on_dispatch=events.append,
         audit_log_path=log_path,
     )
 
     ctx.execute(
-        "optimization/prompt_rewriter",
-        {"raw_text": "Hello world", "compression_aggression": "low"},
+        SKILL_ID,
+        _params("Hello world"),
         audit_meta={
             "trace_id": "trace-123",
             "model": "gpt-4o",
@@ -51,7 +54,7 @@ def test_on_dispatch_hook_success_and_error(tmp_path: Path) -> None:
     assert len(events) == 2
     ok_ev, err_ev = events
     assert ok_ev["status"] == "ok"
-    assert ok_ev["skill_id"] == "optimization/prompt_rewriter"
+    assert ok_ev["skill_id"] == SKILL_ID
     assert ok_ev["trace_id"] == "trace-123"
     assert ok_ev["model"] == "gpt-4o"
     assert ok_ev["estimated_cost_usd"] == pytest.approx(0.0075)
@@ -67,14 +70,11 @@ def test_on_dispatch_hook_success_and_error(tmp_path: Path) -> None:
 def test_verify_audit_log_detects_tampering(tmp_path: Path) -> None:
     log_path = tmp_path / "tamper.jsonl"
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         audit_log_path=log_path,
     )
     for i in range(3):
-        ctx.execute(
-            "optimization/prompt_rewriter",
-            {"raw_text": f"Prompt {i}", "compression_aggression": "low"},
-        )
+        ctx.execute(SKILL_ID, _params(f"Prompt {i}"))
     assert verify_audit_log(log_path) is True
 
     lines = log_path.read_text(encoding="utf-8").splitlines()
@@ -99,22 +99,16 @@ def test_verify_audit_log_detects_tampering(tmp_path: Path) -> None:
 def test_append_continuity_across_context_restarts(tmp_path: Path) -> None:
     log_path = tmp_path / "restart.jsonl"
     ctx1 = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         audit_log_path=log_path,
     )
-    ctx1.execute(
-        "optimization/prompt_rewriter",
-        {"raw_text": "First", "compression_aggression": "low"},
-    )
+    ctx1.execute(SKILL_ID, _params("First"))
 
     ctx2 = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         audit_log_path=log_path,
     )
-    ctx2.execute(
-        "optimization/prompt_rewriter",
-        {"raw_text": "Second", "compression_aggression": "low"},
-    )
+    ctx2.execute(SKILL_ID, _params("Second"))
     assert verify_audit_log(log_path) is True
     assert len(log_path.read_text(encoding="utf-8").splitlines()) == 2
 
@@ -122,51 +116,49 @@ def test_append_continuity_across_context_restarts(tmp_path: Path) -> None:
 def test_secret_and_pii_redaction(tmp_path: Path) -> None:
     events: List[Dict[str, Any]] = []
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         on_dispatch=events.append,
         audit_log_path=tmp_path / "redact.jsonl",
     )
     ctx.execute(
-        "optimization/prompt_rewriter",
-        {
-            "raw_text": "Use sk-proj-abcdefghijklmnopqrstuvwxyz123456 and Bearer my_secret_jwt_token",
-            "compression_aggression": "low",
-            "api_key": "super-secret-key",
-            "nested": {
+        SKILL_ID,
+        _params(
+            "Use sk-proj-abcdefghijklmnopqrstuvwxyz123456 and Bearer my_secret_jwt_token",
+            api_key="super-secret-key",
+            nested={
                 "authorization": "Basic abc",
                 "items": [{"token": "ghp_1234567890abcdef1234"}],
             },
-        },
+        ),
     )
     args = events[0]["args"]
     assert args["api_key"] == REDACTED
     assert args["nested"]["authorization"] == REDACTED
     assert args["nested"]["items"][0]["token"] == REDACTED
-    assert "sk-proj-" not in args["raw_text"]
-    assert "my_secret_jwt_token" not in args["raw_text"]
+    assert "sk-proj-" not in args["text"]
+    assert "my_secret_jwt_token" not in args["text"]
 
 
 def test_tax_and_legal_pii_redaction_in_audit_log(tmp_path: Path) -> None:
     events: List[Dict[str, Any]] = []
     log_path = tmp_path / "pii_audit.jsonl"
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         on_dispatch=events.append,
         audit_log_path=log_path,
     )
     ctx.execute(
-        "optimization/prompt_rewriter",
-        {
-            "raw_text": "test",
-            "compression_aggression": "low",
-            "values": {
+        SKILL_ID,
+        _params(
+            "test",
+            values={
                 "ssn_part1": "123",
                 "foreign_tin": "DE987654321",
                 "us_ein": "12-3456789",
                 "date_of_birth": "1990-05-15",
                 "gr_afm": "094123456",
             },
-        },
+        ),
     )
     vals = events[0]["args"]["values"]
     for key in ("ssn_part1", "foreign_tin", "us_ein", "date_of_birth", "gr_afm"):
@@ -181,23 +173,17 @@ def test_tax_and_legal_pii_redaction_in_audit_log(tmp_path: Path) -> None:
 async def test_concurrent_async_and_threaded_stress(tmp_path: Path) -> None:
     log_path = tmp_path / "stress.jsonl"
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=[SKILL_ID],
         audit_log_path=log_path,
     )
 
     async def _run_async(i: int) -> Any:
-        return await ctx.aexecute(
-            "optimization/prompt_rewriter",
-            {"raw_text": f"Async {i}", "compression_aggression": "low"},
-        )
+        return await ctx.aexecute(SKILL_ID, _params(f"Async {i}"))
 
     await asyncio.gather(*[_run_async(i) for i in range(30)])
 
     def _run_sync(i: int) -> Any:
-        return ctx.execute(
-            "optimization/prompt_rewriter",
-            {"raw_text": f"Sync {i}", "compression_aggression": "low"},
-        )
+        return ctx.execute(SKILL_ID, _params(f"Sync {i}"))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(_run_sync, range(20)))

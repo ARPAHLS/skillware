@@ -12,16 +12,16 @@ def main() -> None:
         events = []
 
         ctx = SkillContext(
-            skills=["optimization/prompt_rewriter"],
+            skills=["optimization/prompt_compressor"],
             on_dispatch=events.append,
             audit_log_path=log_path,
         )
 
         ctx.execute(
-            "optimization/prompt_rewriter",
+            "optimization/prompt_compressor",
             {
-                "raw_text": "Summarize Q3 revenue with Bearer secret_token_123",
-                "compression_aggression": "low",
+                "text": "Summarize Q3 revenue with Bearer secret_token_123",
+                "mode": "lossless",
             },
             audit_meta={
                 "trace_id": "demo-trace-001",

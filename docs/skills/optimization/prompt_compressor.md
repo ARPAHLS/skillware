@@ -74,11 +74,13 @@ from skillware.core.loader import SkillLoader
 
 bundle = SkillLoader.load_skill("optimization/prompt_compressor")
 compressor = bundle["class"]()
-result = compressor.execute({
-    "text": "Hello, could you please make sure to read this documentation...",
-    "mode": "aggressive",
-})
-print(result.get('compressed_text', result))
+result = compressor.execute(
+    {
+        "text": "Hello, could you please make sure to read this documentation...",
+        "mode": "aggressive",
+    }
+)
+print(result.get("compressed_text", result))
 ```
 
 ### Gemini
@@ -143,12 +145,17 @@ response = client.messages.create(
     max_tokens=1024,
     system=bundle["instructions"],
     tools=tools,
-    messages=[{"role": "user", "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'"}],
+    messages=[
+        {
+            "role": "user",
+            "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'",
+        }
+    ],
 )
 for block in response.content:
     if block.type == "tool_use":
         result = skill.execute(dict(block.input))
-        print(result.get('compressed_text', result))
+        print(result.get("compressed_text", result))
 ```
 
 ### OpenAI
@@ -169,7 +176,10 @@ response = client.chat.completions.create(
     model="gpt-4o-mini",
     messages=[
         {"role": "system", "content": bundle["instructions"]},
-        {"role": "user", "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'"},
+        {
+            "role": "user",
+            "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'",
+        },
     ],
     tools=[tool],
 )
@@ -177,8 +187,7 @@ message = response.choices[0].message
 if message.tool_calls:
     args = json.loads(message.tool_calls[0].function.arguments)
     result = skill.execute(args)
-    print(result.get('compressed_text', result))
-
+    print(result.get("compressed_text", result))
 ```
 
 ### DeepSeek
@@ -202,7 +211,10 @@ response = client.chat.completions.create(
     model="deepseek-chat",
     messages=[
         {"role": "system", "content": bundle["instructions"]},
-        {"role": "user", "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'"},
+        {
+            "role": "user",
+            "content": "Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'",
+        },
     ],
     tools=[tool],
 )
@@ -210,7 +222,7 @@ message = response.choices[0].message
 if message.tool_calls:
     args = json.loads(message.tool_calls[0].function.arguments)
     result = skill.execute(args)
-    print(result.get('compressed_text', result))
+    print(result.get("compressed_text", result))
 ```
 
 ### Ollama (prompt mode)
@@ -228,10 +240,12 @@ prompt = (
     f"User: Compress this prompt before the main model call: 'Hello, could you please make sure to read this documentation...'"
 )
 print(prompt)
-result = skill.execute({
-    "text": "Hello, could you please make sure to read this documentation...",
-    "mode": "aggressive",
-})
+result = skill.execute(
+    {
+        "text": "Hello, could you please make sure to read this documentation...",
+        "mode": "aggressive",
+    }
+)
 print(json.dumps(result, indent=2))
 ```
 
