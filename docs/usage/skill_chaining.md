@@ -27,13 +27,13 @@ Use **chain / chains / chaining** for cross-skill host orchestration. Do **not**
 Choose the host path based on who owns skill selection and when the model needs
 the full playbook:
 
-| Scenario                                           | Recommended path | Why |
-|:---------------------------------------------------| :--- | :--- |
-| One dedicated skill                                | `SkillLoader.load_skill()` + full `bundle["instructions"]` | The model needs the skill's gates and stage order up front |
-| Agent exposes about 10 registry tools              | `SkillContext(mode="brief")` + `merge_system()` + `tools()` | Brief lines save tokens while schemas carry parameter detail |
-| Small fixed skill set (≤ 3)                        | `SkillContext(mode="directives")` or manual concatenation | Full playbooks fit in the system budget |
-| Untrusted text arrives before the model sees it    | `run_chain(...)` or a manual chain before the agent loop | The model must not choose middleware order |
-| Deterministic middleware (firewall → compressor)   | Manual chain or named YAML chain | The host owns the order and branching |
+| Scenario | Recommended path | Why |
+| :--- | :--- | :--- |
+| One dedicated skill | `SkillLoader.load_skill()` + full `bundle["instructions"]` | The model needs the skill's gates and stage order up front |
+| Agent exposes about 10 registry tools | `SkillContext(mode="brief")` + `merge_system()` + `tools()` | Brief lines save tokens while schemas carry parameter detail |
+| Small fixed skill set (≤ 3) | `SkillContext(mode="directives")` or manual concatenation | Full playbooks fit in the system budget |
+| Untrusted text arrives before the model sees it | `run_chain(...)` or a manual chain before the agent loop | The model must not choose middleware order |
+| Deterministic middleware (firewall → compressor) | Manual chain or named YAML chain | The host owns the order and branching |
 | Full Directive is needed only after tool selection | `prepare()` then host-inject `prep.directive` on the next turn | Progressive disclosure is host-driven |
 
 ### Glossary
@@ -68,16 +68,16 @@ Project-wide role and anatomy terms live in the [glossary](../glossary.md). This
 
 ### Filter matrix
 
-| Goal | Constructor | Example                                                                                         |
-| :--- | :--- |:------------------------------------------------------------------------------------------------|
-| **Entire registry** | Default (no filters) | `SkillContext()`                                                                                |
-| **One skill** | `skill=` | `SkillContext(skill="optimization/prompt_compressor")`                                          |
+| Goal | Constructor | Example |
+| :--- | :--- | :--- |
+| **Entire registry** | Default (no filters) | `SkillContext()` |
+| **One skill** | `skill=` | `SkillContext(skill="optimization/prompt_compressor")` |
 | **Explicit list** | `skills=` | `SkillContext(skills=["security/prompt_injection_firewall", "optimization/prompt_compressor"])` |
-| **Category(ies)** | `categories=` | `SkillContext(categories=["security", "compliance"])`                                           |
-| **Root tier** | `roots=` | `SkillContext(roots="project")` or `"bundled"`, `"external"`, `"override"`                      |
-| **Custom path** | `roots=` | `SkillContext(roots="/opt/my-skills")`                                                          |
-| **Exclude tiers** | `exclude_roots=` | `SkillContext(exclude_roots=["external"])`                                                      |
-| **Optional cap** | `max_skills=` | `SkillContext(max_skills=32)` — emits a warning listing omitted IDs                             |
+| **Category(ies)** | `categories=` | `SkillContext(categories=["security", "compliance"])` |
+| **Root tier** | `roots=` | `SkillContext(roots="project")` or `"bundled"`, `"external"`, `"override"` |
+| **Custom path** | `roots=` | `SkillContext(roots="/opt/my-skills")` |
+| **Exclude tiers** | `exclude_roots=` | `SkillContext(exclude_roots=["external"])` |
+| **Optional cap** | `max_skills=` | `SkillContext(max_skills=32)` — emits a warning listing omitted IDs |
 
 Combine filters: `SkillContext(categories=["security"], roots="project", max_skills=10)`.
 
@@ -100,7 +100,7 @@ from skillware import SkillContext
 
 ctx = SkillContext(categories=["security"], mode="brief")
 system = ctx.merge_system(host_system_prompt)
-tools = ctx.tools("gemini")   # gemini | claude | openai | deepseek | bedrock
+tools = ctx.tools("gemini")  # gemini | claude | openai | deepseek | bedrock
 ollama_block = ctx.ollama_prompt  # brief + JSON tool blocks for Ollama prompt mode
 # Optional: secret_provider=MappingSecretProvider({...}) or a custom get() for Vault / workload identity
 ```
@@ -145,10 +145,13 @@ prep = ctx.prepare("compliance/tos_evaluator")
 # prep.manifest — manifest.json
 # prep.bundle — loader bundle
 
-result = ctx.execute("compliance/tos_evaluator", {
-    "target_url": url,
-    "intended_action": "research documentation",
-})
+result = ctx.execute(
+    "compliance/tos_evaluator",
+    {
+        "target_url": url,
+        "intended_action": "research documentation",
+    },
+)
 ```
 
 - **`execute()` auto-prepares** if you skip `prepare()`.
@@ -163,10 +166,12 @@ Your code owns branching, retries, and which skill runs next:
 ```python
 from skillware import SkillContext
 
-ctx = SkillContext(skills=[
-    "security/prompt_injection_firewall",
-    "optimization/prompt_compressor",
-])
+ctx = SkillContext(
+    skills=[
+        "security/prompt_injection_firewall",
+        "optimization/prompt_compressor",
+    ]
+)
 
 fw = ctx.execute(
     "security/prompt_injection_firewall",
@@ -207,10 +212,12 @@ For automated customer onboarding and document verification, gate downstream PII
 ```python
 from skillware import SkillContext
 
-ctx = SkillContext(skills=[
-    "security/deepfake_guard",
-    "compliance/pii_masker",
-])
+ctx = SkillContext(
+    skills=[
+        "security/deepfake_guard",
+        "compliance/pii_masker",
+    ]
+)
 
 # 1. Pre-flight authenticity check: verify MRZ check digits and photo forensics
 auth_result = ctx.execute(
@@ -260,15 +267,15 @@ Define repeatable order under **`chains:`** in project `.skillware.yaml` or glob
 
 See [`.skillware.yaml.example`](../../.skillware.yaml.example) for reference chains:
 
-| Chain | Purpose                                                                                           |
-| :--- |:--------------------------------------------------------------------------------------------------|
-| `sanitize_input` | Firewall → compressor (compressor skipped when `is_safe` is false)                                |
-| `optimize_document_context` | Firewall → context optimizer (optimizer skipped when `is_safe` is false)                          |
-| `preflight_untrusted_html` | HTML-mode firewall only                                                                           |
-| `scan_then_gate` | Firewall → token limiter check                                                                    |
-| `deck_build_pipeline` | Validate → lint → render deck spec                                                                |
+| Chain | Purpose |
+| :--- | :--- |
+| `sanitize_input` | Firewall → compressor (compressor skipped when `is_safe` is false) |
+| `optimize_document_context` | Firewall → context optimizer (optimizer skipped when `is_safe` is false) |
+| `preflight_untrusted_html` | HTML-mode firewall only |
+| `scan_then_gate` | Firewall → token limiter check |
+| `deck_build_pipeline` | Validate → lint → render deck spec |
 | `secure_web_form_intake` | Deceptive UI guard → Web form mapper (mapper skipped when dark patterns or deceptive UI detected) |
-| `kyc_document_authenticity_gate` | Deepfake guard → PII masker (masker skipped when document is not authentic)                       |
+| `kyc_document_authenticity_gate` | Deepfake guard → PII masker (masker skipped when document is not authentic) |
 
 ### Python API
 

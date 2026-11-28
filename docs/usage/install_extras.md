@@ -74,7 +74,7 @@ Union of non-core `requirements` from every skill in the category.
 | `data_engineering` | `data_engineering/novelty_extractor`, `data_engineering/semantic_web_proxy`, `data_engineering/synthetic_generator`, `data_engineering/telemetry_normalizer`, `data_engineering/unit_normalizer` | `fastembed`, `numpy`, `trafilatura>=2.0.0` |
 | `defi` | `defi/evm_reader`, `defi/evm_tx_handler`, `defi/token_security_scanner` | `web3>=6.0.0` |
 | `dev_tools` | `dev_tools/issue_resolver` | *(none today)* |
-| `finance` | `finance/ephemeral_wallet`, `finance/uk_companies_house_handler`, `finance/wallet_screening` | *(none today)* |
+| `finance` | `finance/ephemeral_wallet`, `finance/uk_companies_house_handler`, `finance/wallet_screening` | `eth_account` |
 | `linguistics` | `linguistics/korean_slang` | *(none today)* |
 | `monitoring` | `monitoring/token_limiter`, `monitoring/kpi_gate`, `monitoring/rpc_health_probe` | *(none today)* |
 | `networking` | `networking/geo_ip_rotator` | *(none today)* |
@@ -140,7 +140,7 @@ Empty extras (`[]`) are intentional — always use the per-skill extra in docume
 
 | Extra | Purpose | Packages |
 | :--- | :--- | :--- |
-| `all` | Deduped union of **all** bundled skill runtime deps (non-core) | `biopython>=1.83`, `fastembed`, `google-genai`, `numpy`, `onnxruntime`, `pillow`, `pymupdf`, `python-pptx>=1.0.0`, `rembg>=2.0.0`, `trafilatura>=2.0.0`, `web3>=6.0.0` |
+| `all` | Deduped union of **all** bundled skill runtime deps (non-core) | `biopython>=1.83`, `fastembed`, `google-genai`, `numpy`, `onnxruntime`, `pillow`, `pymupdf`, `python-pptx>=1.0.0`, `rembg>=2.0.0`, `trafilatura>=2.0.0`, `web3>=6.0.0`, `eth_account` |
 | `agents` | Union of all agent SDK extras | `google-genai`, `anthropic`, `openai` |
 | `dev` | Clone-repo lint, test, typecheck, and security tools | `pytest`, `pytest-mock`, `pytest-asyncio`, `flake8`, `black`, `ruff`, `bandit`, `pip-audit`, `mypy` |
 

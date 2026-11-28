@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 import pytest
 import json
 from .skill import PromptCompressor
@@ -8,7 +10,8 @@ new_skill_path = "optimization/prompt_compressor"
 
 
 def get_skill():
-    old_bundle = SkillLoader.load_skill(old_skill_path)
+    with pytest.warns(DeprecationWarning):
+        old_bundle = SkillLoader.load_skill(old_skill_path)
     new_bundle = SkillLoader.load_skill(new_skill_path)
     assert old_bundle["manifest"]["name"] == new_bundle["manifest"]["name"]
     return new_bundle["module"].PromptCompressor()
@@ -67,7 +70,6 @@ Keep your answer short and clear."""
 
 def test_compressor_execution_lossless(skill):
     old_params = {
-        "action": "compress_prompt",
         "raw_text": _PROMPT,
         "compression_aggression": "low",
     }
@@ -76,7 +78,8 @@ def test_compressor_execution_lossless(skill):
         "text": _PROMPT,
         "mode": "lossless",
     }
-    old_result = skill.execute(old_params)
+    with pytest.warns(DeprecationWarning):
+        old_result = skill.execute(old_params)
     result = skill.execute(new_params)
     assert old_result["compressed_text"] == result["compressed_text"]
     assert result["compressed_text"] == _LOSSLESS
@@ -85,16 +88,16 @@ def test_compressor_execution_lossless(skill):
 
 def test_compressor_execution_balanced(skill):
     old_params = {
-        "action": "compress_prompt",
         "raw_text": _PROMPT,
         "compression_aggression": "medium",
     }
     new_params = {
         "action": "compress_prompt",
         "text": _PROMPT,
-        "mode": "medium",
+        "mode": "balanced",
     }
-    old_result = skill.execute(old_params)
+    with pytest.warns(DeprecationWarning):
+        old_result = skill.execute(old_params)
     result = skill.execute(new_params)
     assert old_result["compressed_text"] == result["compressed_text"]
     assert result["compressed_text"] == _BALANCED
@@ -103,7 +106,6 @@ def test_compressor_execution_balanced(skill):
 
 def test_compressor_execution_aggressive(skill):
     old_params = {
-        "action": "compress_prompt",
         "raw_text": _PROMPT,
         "compression_aggression": "high",
     }
@@ -112,7 +114,8 @@ def test_compressor_execution_aggressive(skill):
         "text": _PROMPT,
         "mode": "aggressive",
     }
-    old_result = skill.execute(old_params)
+    with pytest.warns(DeprecationWarning):
+        old_result = skill.execute(old_params)
     result = skill.execute(new_params)
     assert old_result["compressed_text"] == result["compressed_text"]
     assert result["status"] == "ready"
@@ -493,7 +496,10 @@ def test_combine_negatives_false_keeps_order():
     rules = ["Never lie", "Be kind", "Be kind"]
     assert run_deduplicate_rules(rules=rules, combine_negatives=False)[
         "deduplicated_rules"
-    ] == ["Never lie.", "Be kind."]
+    ] == [
+        "Never lie.",
+        "Be kind.",
+    ]
     assert run_deduplicate_rules(rules=rules)["deduplicated_rules"] == [
         "Be kind.",
         "Never lie.",

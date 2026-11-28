@@ -280,18 +280,18 @@ def load_curated_profile(
 
 def _extract_tokens(field: FormField) -> List[str]:
     """Extract individual words, bigrams, and normalized phrases from field metadata."""
-    text = [field.name, field.id, field.label, field.placeholder]
+    raw_texts = [field.name, field.id, field.label, field.placeholder]
     tokens: set[str] = set()
-    for t in text:
-        if not t:
+    for text in raw_texts:
+        if not text:
             continue
         # Split camelCase into words (e.g. txtLegalName -> txt_Legal_Name)
-        s = re.sub(r"([a-z])([A-Z])", r"\1_\2", t)
+        s = re.sub(r"([a-z])([A-Z])", r"\1_\2", text)
         parts = [p.lower() for p in re.split(r"[^a-zA-Z0-9]+", s) if p]
         for p in parts:
             tokens.add(p)
         for i in range(len(parts) - 1):
-            tokens.add(f"{parts[i]}_{parts[i+1]}")
+            tokens.add(f"{parts[i]}_{parts[i + 1]}")
         if len(parts) >= 3:
             tokens.add("_".join(parts))
     return list(tokens)
