@@ -117,9 +117,6 @@ _INTENSIFIERS_RE = re.compile(
     re.IGNORECASE,
 )
 
-_JSON_OPEN, _JSON_CLOSE = "\ue004", "\ue005"
-_JSON_SENT_RE = re.compile(r"\ue004(\d+)\ue005")
-
 # Lowercase articles only: spares sentence-initial "The" and things like "Vitamin A".
 _ARTICLES_RE = re.compile(r"(?<![\w'-])(?:a|an|the)(?![\w'-])[ \t]+")
 _DECOR_PUNCT_RE = re.compile(r"(?<=\S)\*+|\*+(?=\S)|[!~]+")
@@ -314,6 +311,11 @@ class PromptCompressor(BaseSkill):
         return self._lossless(text)
 
     def execute(self, params: Dict[str, Any]) -> Any:
+        if not params or not isinstance(params, dict):
+            return {
+                "status": "error",
+                "error": "params must be a non-empty dictionary.",
+            }
         action = params.get("action", "compress_prompt")
         if action == "analyze_prompt_density":
             return self._analyze_density(params)
