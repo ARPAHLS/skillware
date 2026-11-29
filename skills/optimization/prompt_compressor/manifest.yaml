@@ -63,62 +63,60 @@ parameters:
       default: true
       description: "For 'deduplicate_rules': group negative rules (e.g. 'Do not...', 'Never...') together at the end of the output list."
   required: [ ]
-returns:
-  type: object
-  properties:
-    status:
+outputs:
+  status:
+    type: "string"
+    description: "'ready' on success, 'error' on validation failure."
+  compressed_text:
+    type: "string"
+    description: "The compressed prompt (compress_prompt)."
+  original_tokens:
+    type: "integer"
+    description: "Estimated token count before compression (compress_prompt)."
+  compressed_tokens:
+    type: "integer"
+    description: "Estimated token count after compression (compress_prompt)."
+  tokens_saved:
+    type: "integer"
+    description: "Tokens saved (compress_prompt, deduplicate_rules)."
+  reduction_percentage:
+    type: "number"
+    description: "Percentage of tokens removed (compress_prompt)."
+  protected_blocks_count:
+    type: "integer"
+    description: "Number of spans protected from modification (compress_prompt)."
+  agent_hint:
+    type: "object"
+    description: "Compression metadata: mode_used, target_tokens, stages_applied, target_met, warnings, lossy, deprecated_mode."
+  total_tokens:
+    type: "integer"
+    description: "Total estimated tokens (analyze_prompt_density)."
+  structural_tokens:
+    type: "integer"
+    description: "Tokens attributed to whitespace, rules, decorative punctuation, and filler (analyze_prompt_density)."
+  semantic_tokens:
+    type: "integer"
+    description: "Tokens carrying meaning (analyze_prompt_density)."
+  information_density:
+    type: "number"
+    description: "Ratio of semantic to total tokens (analyze_prompt_density)."
+  potential_savings:
+    type: "object"
+    description: "Estimated tokens saved and reduction percentage per mode: lossless, balanced, aggressive (analyze_prompt_density)."
+  deduplicated_rules:
+    type: "array"
+    items:
       type: "string"
-      description: "'ready' on success, 'error' on validation failure."
-    compressed_text:
-      type: "string"
-      description: "The compressed prompt (compress_prompt)."
-    original_tokens:
-      type: "integer"
-      description: "Estimated token count before compression (compress_prompt)."
-    compressed_tokens:
-      type: "integer"
-      description: "Estimated token count after compression (compress_prompt)."
-    tokens_saved:
-      type: "integer"
-      description: "Tokens saved (compress_prompt, deduplicate_rules)."
-    reduction_percentage:
-      type: "number"
-      description: "Percentage of tokens removed (compress_prompt)."
-    protected_blocks_count:
-      type: "integer"
-      description: "Number of spans protected from modification (compress_prompt)."
-    agent_hint:
-      type: "object"
-      description: "Compression metadata: mode_used, target_tokens, stages_applied, target_met, warnings, lossy, deprecated_mode."
-    total_tokens:
-      type: "integer"
-      description: "Total estimated tokens (analyze_prompt_density)."
-    structural_tokens:
-      type: "integer"
-      description: "Tokens attributed to whitespace, rules, decorative punctuation, and filler (analyze_prompt_density)."
-    semantic_tokens:
-      type: "integer"
-      description: "Tokens carrying meaning (analyze_prompt_density)."
-    information_density:
-      type: "number"
-      description: "Ratio of semantic to total tokens (analyze_prompt_density)."
-    potential_savings:
-      type: "object"
-      description: "Estimated tokens saved and reduction percentage per mode: lossless, balanced, aggressive (analyze_prompt_density)."
-    deduplicated_rules:
-      type: "array"
-      items:
-        type: "string"
-      description: "Normalized, deduplicated rules (deduplicate_rules)."
-    original_rule_count:
-      type: "integer"
-      description: "Number of non-empty input rules (deduplicate_rules)."
-    final_rule_count:
-      type: "integer"
-      description: "Number of rules after deduplication (deduplicate_rules)."
-    error:
-      type: "string"
-      description: "Error description when validation fails."
+    description: "Normalized, deduplicated rules (deduplicate_rules)."
+  original_rule_count:
+    type: "integer"
+    description: "Number of non-empty input rules (deduplicate_rules)."
+  final_rule_count:
+    type: "integer"
+    description: "Number of rules after deduplication (deduplicate_rules)."
+  error:
+    type: "string"
+    description: "Error description when validation fails."
 requirements:
   []
 constitution: |
