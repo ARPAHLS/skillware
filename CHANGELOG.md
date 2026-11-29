@@ -10,6 +10,14 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.6.3] - 2026-11-29
+
+### Added
+
 - **Core (`SkillContext`, `skillware/audit.py`):** Added optional, zero-lock-in dispatch audit & telemetry hooks (`on_dispatch`, `audit_log_path`, `audit_meta`) with recursive secret/PII redaction, thread-safe SHA-256 hash-chained JSONL logging, `verify_audit_log()`, and token-cost estimation, plus `docs/usage/audit_trail.md` and `examples/skill_context_audit.py` ([#483](https://github.com/ARPAHLS/skillware/issues/483)).
 - **CLI & Skill (`skillware pdf`, `office/pdf_form_filler` v0.2.2):** Added `skillware pdf` command group (`init [--dir] [--output-dir]`, `output-dir [--global]`, `import`, `status [--json]`, `templates list [--json]`, `map-generate`, `inspect [--json]`, `map-validate`, `guide`, `open`), interactive `config -> pdf` submenu, and `skillware/core/pdf_templates.py` for 3-tier custom PDF template & output directory management (`PDF_TEMPLATES_DIR`, `PDF_OUTPUT_DIR`, `.skillware.yaml` / `config.yaml` `pdf.*`, auto-created folders), batch ingestion, dynamic XFA detection, multi-section auto-mapping with PII sensitivity detection, and physical widget validation ([#406](https://github.com/ARPAHLS/skillware/issues/406)).
 - **Skill (`finance/ephemeral_wallet` v0.1.0):** Spend-capped x402 v2 agent payment sessions (`create_session` / `status` / `pay` / `revoke`) with HTTP 402 handshake (`PAYMENT-REQUIRED` → `PAYMENT-SIGNATURE` → `PAYMENT-RESPONSE`), CAIP-2 networks, SSRF/`allowed_domains`, idempotency/replay protection, soft cap/TTL honesty, and mocked HTTP for CI ([#41](https://github.com/ARPAHLS/skillware/issues/41); design [#272](https://github.com/ARPAHLS/skillware/issues/272)).
