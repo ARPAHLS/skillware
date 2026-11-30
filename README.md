@@ -131,7 +131,7 @@ Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library
 | :--- | :---: | :--- |
 | [Data Engineering](docs/skills/data_engineering/README.md) | 5 | Datasets, generation, and ETL-style tooling |
 | [Compliance](docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
-| [DeFi](docs/skills/defi/README.md) | 3 | On-chain ops, trading, and agent wallet management |
+| [DeFi](docs/skills/defi/README.md) | 4 | On-chain ops, trading, and agent wallet management |
 | [Finance](docs/skills/finance/README.md) | 3 | Fintech, blockchain, payments, and financial services |
 | [Monitoring](docs/skills/monitoring/README.md) | 3 | Agent loop observability, budget gates, RPC health, and task control |
 | [Office](docs/skills/office/README.md) | 3 | Documents, desktop work, and productivity automation |

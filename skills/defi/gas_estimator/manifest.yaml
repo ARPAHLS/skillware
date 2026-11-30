@@ -1,0 +1,59 @@
+name: defi/gas_estimator
+version: 0.1.0
+tier: core
+shape: atomic
+target: [software]
+tags: [gas, eip1559, fees, estimation, evm, defi]
+category: defi
+description: Estimate an execution fee budget for native transfers, ERC-20 transfers, or Uniswap V2 swaps using read-only EVM RPC.
+short_description: Preview EVM gas limits and fees at low, medium, or high priority.
+issuer:
+  name: AkilLabs
+  email: 152275436+AkilLabs@users.noreply.github.com
+  github: AkilLabs
+parameters:
+  type: object
+  additionalProperties: false
+  required: [action, chain, operation]
+  properties:
+    action: {type: string, enum: [estimate]}
+    chain: {type: string, minLength: 1, description: Chain name in operator EVM configuration.}
+    operation: {type: string, enum: [native_transfer, erc20_transfer, uni_v2_swap]}
+    gas_tier: {type: string, enum: [low, medium, high], default: medium}
+    eth_usd: {type: number, exclusiveMinimum: 0, description: Optional USD price per ETH supplied by the host.}
+    recipient: {type: string, minLength: 1, description: Recipient address or address book contact for a simulated transfer.}
+    sender: {type: string, minLength: 1, description: Sender address or contact for a simulated transfer.}
+    token: {type: string, minLength: 1, description: ERC-20 contract address or configured symbol or contact.}
+    amount:
+      type: integer
+      minimum: 0
+      maximum: 115792089237316195423570985008687907853269984665640564039457584007913129639935
+      description: Transfer amount in the smallest native or token unit.
+outputs:
+  status: {type: string, description: Quote status or address disambiguation status.}
+  chain: {type: string}
+  operation: {type: string}
+  tier: {type: string}
+  fee_model: {type: string, description: eip1559 or legacy.}
+  gas_limit: {type: integer}
+  gas_source: {type: string, description: template or rpc.}
+  native_symbol: {type: string}
+  max_fee_per_gas_wei: {type: string}
+  max_fee_per_gas_gwei: {type: string}
+  max_priority_fee_gwei: {type: string, description: EIP-1559 tip per gas.}
+  estimated_cost_wei: {type: string, description: Gas limit times the fee per gas ceiling.}
+  estimated_cost_native: {type: string}
+  estimated_cost_usd: {type: string, description: Included when eth_usd is supplied.}
+  error: {type: string}
+requirements: ["web3>=6.0.0"]
+env_vars:
+  ETHEREUM_RPC_URL: {required: false, description: Ethereum RPC endpoint.}
+  BASE_RPC_URL: {required: false, description: Base RPC endpoint.}
+  ARBITRUM_RPC_URL: {required: false, description: Arbitrum RPC endpoint.}
+constitution: |
+  Use only read-only RPC methods on the configured chain. Never sign or broadcast.
+  Use fixed operation budgets of 21000, 65000 and 250000 gas. Reject simulated
+  estimates outside 1 to 1000000 gas. Quote execution fees only.
+presentation:
+  icon: gauge
+  color: green

@@ -1,0 +1,18 @@
+{
+  "name": "Gas Estimator",
+  "description": "Preview EVM execution fees for transfers and swaps.",
+  "issuer": {
+    "name": "AkilLabs",
+    "email": "152275436+AkilLabs@users.noreply.github.com",
+    "github": "AkilLabs"
+  },
+  "icon": "gauge",
+  "color": "green",
+  "ui_schema": {
+    "type": "card",
+    "fields": [
+      {"key": "gas_limit", "label": "Gas units", "type": "number"},
+      {"key": "estimated_cost_native", "label": "Execution fee budget", "type": "text"}
+    ]
+  }
+}
