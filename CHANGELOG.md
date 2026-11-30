@@ -10,6 +10,8 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- Add `defi/gas_estimator` for read-only EVM execution fee previews ([#474](https://github.com/ARPAHLS/skillware/issues/474)).
+
 ### Changed
 
 ### Fixed

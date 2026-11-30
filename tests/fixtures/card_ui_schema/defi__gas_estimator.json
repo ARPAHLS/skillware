@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "chain": "base",
+  "operation": "uni_v2_swap",
+  "tier": "medium",
+  "fee_model": "eip1559",
+  "gas_limit": 250000,
+  "gas_source": "template",
+  "max_fee_per_gas_wei": "50000000",
+  "max_fee_per_gas_gwei": "0.050000000",
+  "max_priority_fee_gwei": "0.001000000",
+  "estimated_cost_wei": "12500000000000",
+  "estimated_cost_native": "0.000012500000000000",
+  "native_symbol": "eth"
+}
