@@ -1,5 +1,5 @@
 name: defi/evm_tx_handler
-version: 0.3.0
+version: 0.4.0
 tier: core
 shape: workflow
 target:
@@ -11,11 +11,13 @@ tags:
   - signing
   - wallet
 description: |
-  Operates a dedicated EVM agent wallet for structured buy/sell on Ethereum and Base:
-  resolve, Uni V2 quote/preview/execute, transfer, balances, and wallet info.
-  Resolves transfer recipients via the central address book (public_0x) with
-  needs_input disambiguation; merges operator EVM chain/token config from skillware evm.
-short_description: "EVM agent wallet — quote, swap, and name-based transfer from structured intent."
+  Operates a dedicated EVM agent wallet for structured buy/sell swaps (Uniswap V2),
+  native and ERC-20 transfers, balances, wallet info, and setup diagnostics across
+  configured EVM chains (Ethereum, Base, and operator evm.yaml chains).
+  Features chain-aware EIP-1559/legacy gas estimation, exact-amount approvals,
+  rich transfer previews, central address book resolution (public_0x), and
+  user-level preference persistence.
+short_description: "EVM agent wallet — setup check, quote, swap, and name-based transfer from structured intent."
 category: defi
 issuer:
   name: Hendobox
@@ -28,6 +30,7 @@ parameters:
     action:
       type: string
       enum:
+        - setup_check
         - resolve
         - quote
         - preview
@@ -40,34 +43,130 @@ parameters:
     intent:
       type: object
       description: |
-        Partial or full trade/send intent (side, chain, assets, amount, recipient, gas_policy).
+        Partial or full trade/send intent. Omit 'chain' when unspecified by the user
+        so the configured default_chain (default: ethereum) applies.
+      properties:
+        side:
+          type: string
+          enum:
+            - buy
+            - sell
+            - send
+          description: Trade direction ('buy' or 'sell') or 'send' for transfers.
+        chain:
+          type: string
+          description: Target EVM chain key from evm.yaml (e.g. 'ethereum', 'base', 'polygon'). Omit to use default_chain.
+        target_asset:
+          type: string
+          description: Token symbol from registry (e.g. 'usdc', 'eth', 'degen') or ERC-20 0x contract address.
+        spend_asset:
+          type: string
+          description: Payment token symbol or ERC-20 0x contract address for buy/sell swaps.
+        amount:
+          type: number
+          description: Human-readable token amount (e.g. 10.5).
+        amount_kind:
+          type: string
+          enum:
+            - target_out
+            - spend_in
+          description: "'target_out' for 'buy 10 DEGEN'; 'spend_in' for 'sell 100 DEGEN'."
+        recipient:
+          type: string
+          description: Central address book contact name/alias or explicit 0x address (transfer only).
+        gas_policy:
+          type: string
+          enum:
+            - low
+            - normal
+            - high
+            - aggressive
+          description: Per-transaction fee tier override (does not persist).
+        slippage_bps:
+          type: integer
+          description: Max slippage tolerance in basis points (default 50 = 0.50%).
+        approval_mode:
+          type: string
+          enum:
+            - exact
+            - unlimited
+          description: ERC-20 router approval mode ('exact' default, 'unlimited' opt-in).
+        ping:
+          type: boolean
+          description: When true in setup_check, run live eth_chainId RPC probes.
     confirmed:
       type: boolean
       description: Required true for execute/transfer when confirm_before_send is enabled.
     preferences:
       type: object
-      description: Long-term preference updates (update_preferences only).
+      description: Long-term preference updates persisted to ~/.config/skillware/evm_tx_handler.yaml (update_preferences only).
   required:
     - action
+outputs:
+  type: object
+  properties:
+    status:
+      type: string
+      description: "Execution status: 'ready', 'confirmed', 'updated', 'needs_input', 'needs_confirmation', 'needs_setup', 'missing_config', 'insufficient_balance', or 'error'."
+    error_code:
+      type: string
+      description: "Optional machine-readable error code (e.g. 'missing_rpc_url', 'unsupported_swap_chain', 'simulation_reverted')."
+    message:
+      type: string
+      description: Human-readable status or error summary.
+    agent_hint:
+      type: string
+      description: Actionable next-step guidance for the host agent.
+    preview:
+      type: object
+      description: Structured swap or transfer preview (amounts, recipient, gas estimate, warnings).
+    quote:
+      type: object
+      description: On-chain swap quote parameters (path, amount_in_wei, amount_out_wei, min_out_wei, deadline).
+    tx_hash:
+      type: string
+      description: Broadcast transaction hash (execute/transfer).
+    approve_tx_hash:
+      type: string
+      description: Optional ERC-20 approve transaction hash for two-step swaps.
+    explorer_url:
+      type: string
+      description: Block explorer URL for the confirmed transaction.
+    receipt:
+      type: object
+      description: On-chain transaction receipt summary (block_number, gas_used, success).
+    balances:
+      type: object
+      description: Token and native asset balances keyed by symbol.
+    setup:
+      type: object
+      description: Structured setup commands and env var instructions when configuration is missing.
+    rpc_source:
+      type: string
+      description: "'configured' or 'public_fallback' when read-only public RPC fallback is used."
 constitution: |
   1. DEDICATED WALLET ONLY: Use a separate agent wallet funded with limited funds — never a personal or treasury wallet.
   2. NOT FINANCIAL ADVICE: Quotes and transfers are technical operations, not investment recommendations.
-  3. AGENT ERROR RISK: Natural language may be mis-parsed; always preview amounts and addresses before confirmed transfers.
-  4. SECRETS: Private keys live only in .env (AGENT_WALLET_PRIVATE_KEY). Never pass keys in tool args, YAML, or logs.
-  5. FAIL CLOSED: Missing RPC, registry entries, or confirmation when required must abort — do not guess.
-  6. MARKET RISK: Slippage and prices move; on-chain results may differ from quotes.
+  3. AGENT ERROR RISK: Natural language may be mis-parsed; always preview amounts, gas, and addresses before confirmed transfers or swaps.
+  4. SECRETS: Private keys live only in .env (AGENT_WALLET_PRIVATE_KEY). Never pass keys in tool args, YAML, or logs; never scan raw os.environ.
+  5. FAIL CLOSED: Missing RPC, unsupported swap routers, reverting simulations, or missing confirmation when required must abort — do not guess.
+  6. EXACT APPROVALS BY DEFAULT: Approve only the exact swap input amount unless the operator explicitly opts into approval_mode='unlimited'.
+  7. MARKET RISK: Slippage and prices move; on-chain results may differ from quotes.
 env_vars:
   AGENT_WALLET_PRIVATE_KEY:
     description: "Private key for the dedicated agent wallet (hex, with or without 0x prefix)."
     required: true
   ETHEREUM_RPC_URL:
-    description: "JSON-RPC URL for Ethereum mainnet (required when using chain ethereum)."
+    description: "JSON-RPC URL for Ethereum mainnet (required when using chain ethereum unless read-only public fallback is enabled)."
     required: false
   BASE_RPC_URL:
-    description: "JSON-RPC URL for Base (required when using chain base)."
+    description: "JSON-RPC URL for Base (required when using chain base unless read-only public fallback is enabled)."
     required: false
   COINGECKO_API_KEY:
     description: "Optional CoinGecko API key for USD estimates and max_trade_usd enforcement."
+    required: false
+  EVM_ALLOW_PUBLIC_RPC_FALLBACK:
+    description: "Optional ('1'/'true') to allow public read-only RPC fallback for balances/quotes when chain RPC URL is unset (never used silently for signing)."
     required: false
 requirements:
   - web3>=6.0.0

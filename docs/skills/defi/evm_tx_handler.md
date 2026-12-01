@@ -3,7 +3,7 @@
 **ID**: `defi/evm_tx_handler`  
 **Issuer**: [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `0.3.0`
+- **Version**: `0.4.0` — 1 Dec 2026
 - **Tier**: `core`
 - **Shape**: `workflow`
 - **Target**: `software`
@@ -25,13 +25,14 @@ Structured EVM operations for a **dedicated agent wallet**: resolve trade intent
 
 | Action | Description |
 |--------|-------------|
-| `resolve` | Merge intent with config and YAML registries; surface missing fields |
-| `quote` / `preview` | On-chain Uni V2 quote (buy/sell); optional CoinGecko USD in preview |
-| `execute` | Approve (if needed) + Uni V2 swap; **re-quotes on-chain at broadcast** |
-| `transfer` | Sign and send native or ERC20 (with optional confirmation gate) |
-| `balances` | Wallet balances for registered tokens |
-| `wallet_info` | Address, supported chains, preferences (no secrets) |
-| `update_preferences` | Persist allowed keys to `config.yaml` |
+| `setup_check` | Self-diagnose wallet key, RPC readiness (optional `ping: true`), native balance, address book, and CLI commands |
+| `resolve` | Merge intent with user preferences (`~/.config/skillware/evm_tx_handler.yaml`) and YAML registries; surface missing fields |
+| `quote` / `preview` | On-chain Uni V2 quote (buy/sell) with chain-aware EIP-1559/legacy gas; optional CoinGecko USD in preview |
+| `execute` | Exact-amount approve by default (with USDT zero-reset) + pre-broadcast simulation + Uni V2 swap |
+| `transfer` | Rich preview (`confirmed: false`) or sign and send (`confirmed: true`) native asset or ERC20 (symbol or `0x…`) |
+| `balances` | Native asset (using chain `native_symbol`/`native_decimals`) and registered token balances |
+| `wallet_info` | Address, supported chains, swap-supported chains, preferences path (no secrets) |
+| `update_preferences` | Persist allowed keys (`default_chain`, `approval_mode`, `allow_public_rpc_fallback`, etc.) to `~/.config/skillware/evm_tx_handler.yaml` |
 
 ## Bundle layout
 
@@ -45,6 +46,7 @@ The skill lives in `skills/defi/evm_tx_handler/`. [Skill anatomy](../../introduc
 | `ETHEREUM_RPC_URL` | If using `ethereum` | JSON-RPC |
 | `BASE_RPC_URL` | If using `base` | JSON-RPC |
 | `COINGECKO_API_KEY` | No | USD preview and `max_trade_usd` enforcement |
+| `EVM_ALLOW_PUBLIC_RPC_FALLBACK` | No | Optional (`1`/`true`) read-only public RPC fallback for `balances`/`quote` when chain RPC URL is unset (never used silently for signing) |
 
 ### RPC setup (shared across defi skills)
 
@@ -61,16 +63,17 @@ Configure recipients in the shared address book — `skillware addressbook init`
 3. Load `.env` via `skillware.core.env.load_env_file()` before calling the skill.
 4. **Never** use a personal, treasury, or exchange hot wallet. **Never** pass the key in chat or tool arguments.
 
-If the key is missing, the skill returns `status: missing_config` with setup guidance (see `setup` in the JSON and [API keys for skills](../../usage/api_keys.md)).
+If the key or chain RPC is missing, the skill returns `status: missing_config` with setup guidance (see `setup` in the JSON and [API keys for skills](../../usage/api_keys.md)). Run `action: "setup_check"` (optionally `intent: {"chain": "ethereum", "ping": true}`) to inspect wallet key, RPCs, native balance, and address book readiness in one call.
 
-Copy `skills/defi/evm_tx_handler/config.yaml.example` to `config.yaml` in the same folder for long-term defaults.
+Long-term defaults (`default_chain`, `approval_mode`, `slippage_bps`, `allow_public_rpc_fallback`, etc.) are persisted via `action: "update_preferences"` to `~/.config/skillware/evm_tx_handler.yaml` (never inside `site-packages`). See `skills/defi/evm_tx_handler/config.yaml.example` for all supported keys.
 
 ## Agent notes
 
-- **Preview drift:** `execute` builds a fresh on-chain quote at broadcast; amounts may differ from the last preview.
+- **Preview drift:** `execute` builds a fresh on-chain quote at broadcast and runs a pre-broadcast `estimate_gas` simulation; amounts may differ from the last preview.
 - **Quote before confirm:** Call `quote` / `preview` immediately before user approval and `execute`.
-- **ERC20 two-step:** Swaps may require `approve` then `swap` (see `approve_tx_hash` in the response).
-- **Balances:** Insufficient funds return `status: insufficient_balance` with `agent_hint` before any transaction is sent.
+- **Rich transfer previews:** Calling `transfer` with `confirmed: false` resolves the recipient (`0x…`), checks balance, and estimates gas before signing.
+- **ERC20 exact approvals:** By default (`approval_mode: "exact"`), swaps approve only the exact `amount_in` (handling zero-reset for USDT-style tokens) before broadcasting the swap (see `approve_tx_hash` in the response).
+- **Balances:** Insufficient funds return `status: insufficient_balance` with `agent_hint` before any transaction is sent (`21,000` gas buffer for native transfers, `75,000` for ERC-20 transfers, `250,000` for swaps).
 
 ## Registry data
 
@@ -332,8 +335,8 @@ print(json.dumps(transfer, indent=2))
 
 ## Limitations
 
-- Uniswap V2 only; Ethereum + Base.  
-- No cross-chain bridges or aggregators.  
+- Swaps use Uniswap V2 routers on chains with `router_v2` and `weth` configured (Ethereum + Base by default); `balances` and `transfer` work on all enabled chains in `evm.yaml`.  
+- No cross-chain bridges, Uniswap V3/V4 aggregators, or ERC-4337/EIP-7702 gasless paymasters (EOA transactions require the chain's native gas token).  
 - Create and fund the agent wallet outside the skill; key only in `.env`.
 
 ## Security
@@ -349,6 +352,7 @@ Commits that touched this skill bundle or its catalog page ([`defi/evm_tx_handle
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
+| `TBD` | feat(defi): evm_tx_handler v0.4.0 EIP-1559/legacy gas fix, setup_check, user config persistence, multi-chain native balances, rich transfer preview, exact approvals, and simulation suite (#521) | 1 Dec 2026 | `0.4.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`05e3f04`](https://github.com/ARPAHLS/skillware/commit/05e3f04874cb8928afeea2844a8ad021667da3a0) | feat(catalog): backfill Manifest v2 taxonomy and establish tag governance policy (#440) | 19 Oct 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`85d29f4`](https://github.com/ARPAHLS/skillware/commit/85d29f48bb4656af9ef3141d25c532cc5c7912b7) | docs: addressbook guide, evm tokens list, and example polish (#373, #374) | 23 Sep 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`004e8cb`](https://github.com/ARPAHLS/skillware/commit/004e8cbd82) | feat(core): shared addressbook public_0x and evm_tx_handler v0.3.0 (#373, #374) | 23 Sep 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |

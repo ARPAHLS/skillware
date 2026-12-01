@@ -1,6 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 ARPA Hellenic Logical Systems
+
 """
 EVM transaction handler — structured intent, Uni V2 quote/preview/execute,
-transfer, balances, and wallet info for a dedicated agent wallet.
+transfer, balances, setup diagnostics, and wallet info for a dedicated agent wallet.
 """
 
 from __future__ import annotations
@@ -10,9 +13,11 @@ import os
 import re
 import sys
 import time
+from collections.abc import Mapping
 from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from uuid import uuid4
 
 import requests
 import yaml
@@ -27,10 +32,37 @@ if _SKILL_DIR not in sys.path:
     sys.path.insert(0, _SKILL_DIR)
 from abis import ERC20_ABI, MAX_UINT256, ROUTER_V2_ABI  # noqa: E402
 
-_COINGECKO_PLATFORM = {"ethereum": "ethereum", "base": "base"}
+_COINGECKO_PLATFORM = {
+    "ethereum": "ethereum",
+    "base": "base",
+    "arbitrum": "arbitrum-one",
+    "optimism": "optimistic-ethereum",
+    "polygon": "polygon-pos",
+    "bsc": "binance-smart-chain",
+}
+_COINGECKO_NATIVE_ID = {
+    "eth": "ethereum",
+    "pol": "polygon-ecosystem-token",
+    "matic": "polygon-ecosystem-token",
+    "bnb": "binancecoin",
+    "usdc": "usd-coin",
+}
+_PUBLIC_READ_RPCS = {
+    "ethereum": "https://ethereum-rpc.publicnode.com",
+    "base": "https://mainnet.base.org",
+    "arbitrum": "https://arbitrum-one-rpc.publicnode.com",
+    "optimism": "https://optimism-rpc.publicnode.com",
+    "polygon": "https://polygon-bor-rpc.publicnode.com",
+    "bsc": "https://bsc-rpc.publicnode.com",
+    "sepolia": "https://ethereum-sepolia-rpc.publicnode.com",
+}
+_ZERO_RESET_TOKENS = frozenset(
+    {
+        "0xdac17f958d2ee523a2206206994597c13d831ec7",  # Ethereum mainnet USDT
+    }
+)
 
 _ETH_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
-_SENSITIVE_ENV_SUFFIXES = ("PRIVATE_KEY", "SECRET", "MNEMONIC")
 _PREFERENCE_KEYS = frozenset(
     {
         "default_chain",
@@ -42,21 +74,82 @@ _PREFERENCE_KEYS = frozenset(
         "allowed_chains",
         "allowed_tokens",
         "private_key_env",
+        "approval_mode",
+        "allow_public_rpc_fallback",
     }
 )
+# (base_fee_multiplier, priority_tip_multiplier)
 _GAS_MULTIPLIERS = {
-    "low": (0.95, 1.0),
-    "normal": (1.1, 1.5),
-    "high": (1.25, 2.5),
-    "aggressive": (1.5, 3.0),
+    "low": (1.05, 0.8),
+    "normal": (1.25, 1.0),
+    "high": (1.5, 1.5),
+    "aggressive": (2.0, 2.0),
 }
-_GAS_BUFFER_UNITS = 350_000
+_NATIVE_TRANSFER_GAS = 21_000
+_ERC20_TRANSFER_GAS = 75_000
+_SWAP_GAS_BUFFER = 250_000
 _PREVIEW_DRIFT_WARNING = (
     "execute re-quotes on-chain at broadcast time; preview amounts may drift."
 )
 _QUOTE_BEFORE_EXECUTE_WARNING = (
     "Call quote (or preview) immediately before user confirmation and execute."
 )
+
+
+class _MissingRpcError(ValueError):
+    """Structured missing RPC error converted to status='missing_config'."""
+
+    def __init__(self, chain: str, env_key: str):
+        self.chain = chain
+        self.env_key = env_key
+        super().__init__(
+            f"Missing RPC URL for chain {chain!r}: set environment variable {env_key}."
+        )
+
+    def to_response(self) -> Dict[str, Any]:
+        return {
+            "status": "missing_config",
+            "error_code": "missing_rpc_url",
+            "message": str(self),
+            "agent_hint": (
+                f"Set {self.env_key} in your local .env file or run "
+                f"`skillware evm init` and `skillware evm rpc set {self.chain} <url>`."
+            ),
+            "setup": {
+                "chain": self.chain,
+                "env_var": self.env_key,
+                "cli_commands": [
+                    "skillware evm init",
+                    f"skillware evm rpc set {self.chain} <https-rpc-url>",
+                    "skillware evm chains list",
+                ],
+                "public_fallback_hint": (
+                    "For read-only balances/quotes without a dedicated RPC, opt in with "
+                    "EVM_ALLOW_PUBLIC_RPC_FALLBACK=1 or update_preferences(allow_public_rpc_fallback=True)."
+                ),
+                "docs": "docs/usage/evm_operator_config.md",
+            },
+        }
+
+
+class _UnsupportedSwapChainError(ValueError):
+    """Raised when swap actions target a chain without router_v2/weth."""
+
+    def __init__(self, chain: str, missing_key: str):
+        self.chain = chain
+        self.missing_key = missing_key
+        super().__init__(
+            f"Chain {chain!r} does not configure '{missing_key}' for Uniswap V2 swaps. "
+            "Balances and transfers are still supported on this chain."
+        )
+
+
+class _SimulationRevertedError(ValueError):
+    """Raised when pre-broadcast estimate_gas detects a contract revert."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(f"Pre-broadcast transaction simulation reverted: {reason}")
 
 
 class EvmTxHandlerSkill(BaseSkill):
@@ -71,6 +164,7 @@ class EvmTxHandlerSkill(BaseSkill):
         self.tokens = self._build_token_registry()
         self.user_config = self._load_user_config()
         self._web3_cache: Dict[str, Web3] = {}
+        self._rpc_source_cache: Dict[str, str] = {}
 
     @property
     def manifest(self) -> Dict[str, Any]:
@@ -81,12 +175,15 @@ class EvmTxHandlerSkill(BaseSkill):
         return {}
 
     def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(params, dict):
+            return self._error("params must be an object")
         action = (params.get("action") or "").strip().lower()
         intent = params.get("intent") or {}
         if not isinstance(intent, dict):
             return self._error("intent must be an object")
 
         handlers = {
+            "setup_check": self._action_setup_check,
             "resolve": self._action_resolve,
             "quote": self._action_quote,
             "preview": self._action_preview,
@@ -104,8 +201,30 @@ class EvmTxHandlerSkill(BaseSkill):
 
         try:
             return handlers[action](intent, params)
+        except _MissingRpcError as exc:
+            return exc.to_response()
+        except _UnsupportedSwapChainError as exc:
+            return {
+                "status": "error",
+                "error_code": "unsupported_swap_chain",
+                "message": str(exc),
+                "agent_hint": (
+                    f"Uniswap V2 swaps require 'router_v2' and 'weth' in evm.yaml for "
+                    f"{exc.chain!r}. Use 'ethereum' or 'base' for swaps, or configure a router."
+                ),
+            }
+        except _SimulationRevertedError as exc:
+            return {
+                "status": "error",
+                "error_code": "simulation_reverted",
+                "message": self._safe_error_message(exc),
+                "agent_hint": (
+                    "Pre-broadcast gas estimation reverted. Check token allowance, slippage, "
+                    "liquidity, and balance before retrying."
+                ),
+            }
         except ValueError as exc:
-            return self._error(str(exc))
+            return self._error(self._safe_error_message(exc))
         except Exception as exc:
             return self._error(self._safe_error_message(exc))
 
@@ -157,30 +276,78 @@ class EvmTxHandlerSkill(BaseSkill):
         except Exception:
             return bundle
 
+    def _user_config_path(self) -> Path:
+        try:
+            from skillware.core.config import global_config_dir
+
+            return global_config_dir() / "evm_tx_handler.yaml"
+        except Exception:
+            return Path.home() / ".config" / "skillware" / "evm_tx_handler.yaml"
+
     def _load_user_config(self) -> Dict[str, Any]:
-        defaults = {
+        defaults: Dict[str, Any] = {
             "default_chain": "ethereum",
             "default_spend_asset": "usdc",
             "gas_policy": "normal",
             "confirm_before_send": True,
             "slippage_bps": 50,
+            "approval_mode": "exact",
+            "allow_public_rpc_fallback": False,
             "private_key_env": "AGENT_WALLET_PRIVATE_KEY",
         }
-        path = os.path.join(self._skill_dir, "config.yaml")
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
+        # Legacy bundled config.yaml fallback (read-only)
+        legacy_path = os.path.join(self._skill_dir, "config.yaml")
+        if os.path.exists(legacy_path):
+            with open(legacy_path, "r", encoding="utf-8") as f:
                 loaded = yaml.safe_load(f) or {}
             if isinstance(loaded, dict):
                 defaults.update(loaded)
+        # User-level config takes precedence (survives pip upgrades)
+        user_path = self._user_config_path()
+        if user_path.is_file():
+            with open(user_path, "r", encoding="utf-8") as f:
+                loaded_user = yaml.safe_load(f) or {}
+            if isinstance(loaded_user, dict):
+                defaults.update(loaded_user)
         return defaults
 
-    def _save_user_config(self, updates: Dict[str, Any]) -> None:
+    def _save_user_config(self, updates: Dict[str, Any]) -> Path:
         merged = copy.deepcopy(self.user_config)
         merged.update(updates)
-        path = os.path.join(self._skill_dir, "config.yaml")
-        with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(merged, f, default_flow_style=False, sort_keys=False)
+        target = self._user_config_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.parent / f"{target.name}.{uuid4().hex[:8]}.tmp"
+        try:
+            tmp.write_text(
+                yaml.safe_dump(merged, default_flow_style=False, sort_keys=False),
+                encoding="utf-8",
+            )
+            for attempt in range(6):
+                try:
+                    os.replace(tmp, target)
+                    break
+                except PermissionError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.015 * (attempt + 1))
+        except Exception:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            raise
         self.user_config = merged
+        return target
+
+    def _native_meta(self, chain: str) -> Tuple[str, int]:
+        cfg = self.chains.get(chain) or {}
+        sym = str(cfg.get("native_symbol") or "eth").strip().lower()
+        try:
+            dec = int(cfg.get("native_decimals") or 18)
+        except (TypeError, ValueError):
+            dec = 18
+        return sym, dec
 
     def _chain_key(self, chain: Optional[str]) -> str:
         key = (
@@ -202,12 +369,68 @@ class EvmTxHandlerSkill(BaseSkill):
         if allowed and symbol.lower() not in [t.lower() for t in allowed]:
             raise ValueError(f"Token {symbol!r} is not in allowed_tokens.")
 
-    def _resolve_token_meta(self, chain: str, symbol: str) -> Dict[str, Any]:
-        sym = symbol.strip().lower()
-        self._token_allowed(sym)
+    def _resolve_token_meta(
+        self, chain: str, symbol: str, *, w3: Optional[Web3] = None
+    ) -> Dict[str, Any]:
+        raw = symbol.strip()
+        sym = raw.lower()
+        native_sym, native_dec = self._native_meta(chain)
+        if sym == native_sym:
+            self._token_allowed(sym)
+            return {
+                "symbol": native_sym,
+                "chain": chain,
+                "native": True,
+                "address": None,
+                "decimals": native_dec,
+            }
+
         chain_tokens = self.tokens.get(chain) or {}
+        if _ETH_ADDRESS_RE.match(raw):
+            checksum = Web3.to_checksum_address(raw)
+            for reg_sym, reg_meta in chain_tokens.items():
+                if (
+                    isinstance(reg_meta, dict)
+                    and reg_meta.get("address")
+                    and str(reg_meta["address"]).lower() == checksum.lower()
+                ):
+                    self._token_allowed(reg_sym)
+                    meta = dict(reg_meta)
+                    meta["symbol"] = reg_sym
+                    meta["chain"] = chain
+                    meta["address"] = checksum
+                    return meta
+            self._token_allowed(checksum.lower())
+            resolved_sym = checksum[:10].lower()
+            resolved_dec = 18
+            if w3 is not None:
+                contract = w3.eth.contract(address=checksum, abi=ERC20_ABI)
+                try:
+                    resolved_dec = int(contract.functions.decimals().call())
+                except Exception as exc:
+                    raise ValueError(
+                        f"Could not read ERC-20 decimals() for {checksum} on {chain!r}: {exc}"
+                    ) from exc
+                try:
+                    onchain_sym = contract.functions.symbol().call()
+                    if isinstance(onchain_sym, str) and onchain_sym.strip():
+                        resolved_sym = onchain_sym.strip().lower()
+                except Exception:
+                    pass
+            return {
+                "symbol": resolved_sym,
+                "chain": chain,
+                "native": False,
+                "address": checksum,
+                "decimals": resolved_dec,
+            }
+
+        self._token_allowed(sym)
         if sym not in chain_tokens:
-            raise ValueError(f"Token {sym!r} not in tokens.yaml for chain {chain!r}.")
+            raise ValueError(
+                f"Token {sym!r} not in tokens.yaml for chain {chain!r}. "
+                "Add it via `skillware evm token add` or pass an ERC-20 0x address."
+            )
         meta = dict(chain_tokens[sym])
         meta["symbol"] = sym
         meta["chain"] = chain
@@ -259,25 +482,54 @@ class EvmTxHandlerSkill(BaseSkill):
         )
         raise ValueError(message)
 
-    def _rpc_url(self, chain: str) -> str:
+    def _allow_public_rpc_fallback(self) -> bool:
+        if bool(self.user_config.get("allow_public_rpc_fallback")):
+            return True
+        raw = (
+            str(self.credential("EVM_ALLOW_PUBLIC_RPC_FALLBACK") or "").strip().lower()
+        )
+        return raw in ("1", "true", "yes")
+
+    def _rpc_url_with_source(
+        self, chain: str, *, read_only: bool = False
+    ) -> Tuple[str, str]:
         try:
             from skillware.core.evm_config import resolve_rpc_url
 
-            return resolve_rpc_url(chain, credential_fn=self.credential)
+            return resolve_rpc_url(chain, credential_fn=self.credential), "configured"
         except Exception:
-            chain_cfg = self.chains[chain]
-            env_key = chain_cfg.get("rpc_env")
-            if not env_key:
-                raise ValueError(f"chains.yaml missing rpc_env for {chain!r}.")
+            chain_cfg = self.chains.get(chain) or {}
+            inline_url = chain_cfg.get("rpc_url")
+            if isinstance(inline_url, str) and inline_url.strip():
+                return inline_url.strip(), "configured"
+            env_key = str(chain_cfg.get("rpc_env") or f"{chain.upper()}_RPC_URL")
             url = self.credential(env_key)
-            if not url:
-                raise ValueError(f"Missing RPC: set environment variable {env_key}.")
-            return url
+            if url and str(url).strip():
+                return str(url).strip(), "configured"
+            if (
+                read_only
+                and self._allow_public_rpc_fallback()
+                and chain in _PUBLIC_READ_RPCS
+            ):
+                return _PUBLIC_READ_RPCS[chain], "public_fallback"
+            raise _MissingRpcError(chain, env_key)
 
-    def _get_web3(self, chain: str) -> Web3:
-        if chain not in self._web3_cache:
-            self._web3_cache[chain] = Web3(Web3.HTTPProvider(self._rpc_url(chain)))
-        return self._web3_cache[chain]
+    def _rpc_url(self, chain: str, *, read_only: bool = False) -> str:
+        url, _source = self._rpc_url_with_source(chain, read_only=read_only)
+        return url
+
+    def _get_web3(self, chain: str, *, read_only: bool = False) -> Web3:
+        cache_key = f"{chain}:{'ro' if read_only else 'rw'}"
+        if cache_key not in self._web3_cache:
+            url, source = self._rpc_url_with_source(chain, read_only=read_only)
+            self._web3_cache[cache_key] = Web3(Web3.HTTPProvider(url))
+            self._rpc_source_cache[cache_key] = source
+        return self._web3_cache[cache_key]
+
+    def _rpc_source(self, chain: str, *, read_only: bool = False) -> str:
+        return self._rpc_source_cache.get(
+            f"{chain}:{'ro' if read_only else 'rw'}", "configured"
+        )
 
     def _private_key_env(self) -> str:
         return str(
@@ -344,9 +596,12 @@ class EvmTxHandlerSkill(BaseSkill):
     def _wallet_address(self) -> str:
         return self._account().address
 
-    def _estimate_gas_buffer_wei(self, w3: Web3, policy: str) -> int:
-        max_fee, _priority = self._eip1559_fees(w3, policy)
-        return max_fee * _GAS_BUFFER_UNITS
+    def _estimate_gas_buffer_wei(
+        self, w3: Web3, policy: str, *, gas_units: int = _SWAP_GAS_BUFFER
+    ) -> int:
+        fee_info = self._fee_params(w3, policy)
+        unit_price = int(fee_info.get("maxFeePerGas") or fee_info.get("gasPrice") or 1)
+        return unit_price * int(gas_units)
 
     def _token_balance_wei(
         self, w3: Web3, chain: str, token: Dict[str, Any], address: str
@@ -366,6 +621,7 @@ class EvmTxHandlerSkill(BaseSkill):
         policy: str,
         *,
         needs_gas: bool,
+        gas_units: int = _SWAP_GAS_BUFFER,
     ) -> Optional[Dict[str, Any]]:
         balance = self._token_balance_wei(w3, chain, token, address)
         if balance < amount_wei:
@@ -387,20 +643,23 @@ class EvmTxHandlerSkill(BaseSkill):
             }
 
         if needs_gas and not token.get("native"):
-            gas_buffer = self._estimate_gas_buffer_wei(w3, policy)
+            native_sym, native_dec = self._native_meta(chain)
+            gas_buffer = self._estimate_gas_buffer_wei(w3, policy, gas_units=gas_units)
             native_bal = w3.eth.get_balance(address)
             if native_bal < gas_buffer:
                 return {
                     "status": "insufficient_balance",
-                    "message": "Insufficient native ETH for gas.",
+                    "message": f"Insufficient native {native_sym.upper()} for gas.",
                     "agent_hint": (
-                        "ERC20 swaps and transfers also require ETH on the chain for gas. "
-                        "Top up the agent wallet with a small ETH balance and retry."
+                        f"ERC20 swaps and transfers also require {native_sym.upper()} on {chain} for gas. "
+                        f"Top up the agent wallet with a small {native_sym.upper()} balance and retry."
                     ),
                     "balance": {
-                        "asset": "eth",
-                        "available": self._from_wei(native_bal, 18),
-                        "required_gas_buffer_eth": self._from_wei(gas_buffer, 18),
+                        "asset": native_sym,
+                        "available": self._from_wei(native_bal, native_dec),
+                        f"required_gas_buffer_{native_sym}": self._from_wei(
+                            gas_buffer, native_dec
+                        ),
                     },
                 }
         return None
@@ -428,9 +687,18 @@ class EvmTxHandlerSkill(BaseSkill):
             "amount_kind",
             "recipient",
             "slippage_bps",
+            "approval_mode",
         ):
             if intent.get(key) is not None:
                 merged[key] = intent[key]
+
+        if merged.get("approval_mode") is not None:
+            amode = str(merged["approval_mode"]).strip().lower()
+            if amode not in ("exact", "unlimited"):
+                raise ValueError(
+                    f"Invalid approval_mode {amode!r}; use 'exact' or 'unlimited'."
+                )
+            merged["approval_mode"] = amode
 
         if (
             intent.get("slippage_bps") is None
@@ -531,10 +799,16 @@ class EvmTxHandlerSkill(BaseSkill):
 
     # --- Quote / preview ---
 
+    def _require_swap_chain_field(self, chain: str, field: str) -> str:
+        val = (self.chains.get(chain) or {}).get(field)
+        if not val:
+            raise _UnsupportedSwapChainError(chain, field)
+        return Web3.to_checksum_address(str(val))
+
     def _swap_path(
         self, chain: str, token_in: Dict[str, Any], token_out: Dict[str, Any]
     ) -> List[str]:
-        weth = Web3.to_checksum_address(self.chains[chain]["weth"])
+        weth = self._require_swap_chain_field(chain, "weth")
 
         def addr(meta: Dict[str, Any]) -> str:
             if meta.get("native"):
@@ -559,24 +833,33 @@ class EvmTxHandlerSkill(BaseSkill):
         return format(value.normalize(), "f")
 
     def _router(self, w3: Web3, chain: str) -> Contract:
-        router_addr = Web3.to_checksum_address(self.chains[chain]["router_v2"])
+        router_addr = self._require_swap_chain_field(chain, "router_v2")
         return w3.eth.contract(address=router_addr, abi=ROUTER_V2_ABI)
 
     def _trade_assets(
-        self, resolved: Dict[str, Any]
+        self, resolved: Dict[str, Any], *, w3: Optional[Web3] = None
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         chain = resolved["chain"]
         side = resolved["side"]
-        target = self._resolve_token_meta(chain, resolved["target_asset"])
-        spend = self._resolve_token_meta(chain, resolved["spend_asset"])
+        target = self._resolve_token_meta(chain, resolved["target_asset"], w3=w3)
+        spend = self._resolve_token_meta(chain, resolved["spend_asset"], w3=w3)
         if side == "buy":
             return spend, target
         return target, spend
 
-    def _build_quote(self, resolved: Dict[str, Any]) -> Dict[str, Any]:
+    def _build_quote(
+        self, resolved: Dict[str, Any], *, read_only: bool = True
+    ) -> Dict[str, Any]:
         chain = resolved["chain"]
-        w3 = self._get_web3(chain)
-        token_in, token_out = self._trade_assets(resolved)
+        # Validate swap router support before touching RPC
+        self._require_swap_chain_field(chain, "router_v2")
+        self._require_swap_chain_field(chain, "weth")
+        w3 = (
+            self._get_web3(chain, read_only=read_only)
+            if read_only
+            else self._get_web3(chain)
+        )
+        token_in, token_out = self._trade_assets(resolved, w3=w3)
         path = self._swap_path(chain, token_in, token_out)
         router = self._router(w3, chain)
         amount_kind = (resolved.get("amount_kind") or "target_out").lower()
@@ -614,6 +897,7 @@ class EvmTxHandlerSkill(BaseSkill):
             "side": resolved["side"],
             "chain": chain,
             "amount_kind": amount_kind,
+            "rpc_source": self._rpc_source(chain, read_only=read_only),
         }
 
     @staticmethod
@@ -640,14 +924,18 @@ class EvmTxHandlerSkill(BaseSkill):
             return None
         try:
             if token.get("native"):
+                native_sym = str(token.get("symbol") or "eth").lower()
+                cg_id = _COINGECKO_NATIVE_ID.get(native_sym)
+                if not cg_id:
+                    return None
                 response = requests.get(
                     "https://api.coingecko.com/api/v3/simple/price",
-                    params={"ids": "ethereum", "vs_currencies": "usd"},
+                    params={"ids": cg_id, "vs_currencies": "usd"},
                     headers=self._coingecko_headers(),
                     timeout=10,
                 )
                 response.raise_for_status()
-                return float(response.json()["ethereum"]["usd"])
+                return float(response.json()[cg_id]["usd"])
 
             platform = _COINGECKO_PLATFORM[chain]
             address = token["address"].lower()
@@ -743,16 +1031,23 @@ class EvmTxHandlerSkill(BaseSkill):
         if missing:
             return self._error(f"Cannot quote; missing fields: {', '.join(missing)}.")
 
-        quote = self._build_quote(resolved)
+        quote = self._build_quote(resolved, read_only=True)
         self._enforce_max_trade_usd(quote)
         preview = self._preview_from_quote(quote)
         confirm = bool(self.user_config.get("confirm_before_send", True))
-        return {
+        resp: Dict[str, Any] = {
             "status": "ready",
             "preview": preview,
             "quote": self._quote_api_payload(quote),
             "requires_confirmation": confirm,
         }
+        if quote.get("rpc_source") == "public_fallback":
+            resp["rpc_source"] = "public_fallback"
+            preview["warnings"].append(
+                "Using read-only public RPC fallback. Configure a dedicated RPC via "
+                "`skillware evm rpc set` before executing transactions."
+            )
+        return resp
 
     def _action_preview(
         self, intent: Dict[str, Any], params: Dict[str, Any]
@@ -766,17 +1061,55 @@ class EvmTxHandlerSkill(BaseSkill):
             "requires_confirmation": result.get("requires_confirmation", True),
         }
 
+    @staticmethod
+    def _get_pending_nonce(w3: Web3, from_address: str) -> int:
+        try:
+            return int(w3.eth.get_transaction_count(from_address, "pending"))
+        except TypeError:
+            return int(w3.eth.get_transaction_count(from_address))
+
     def _base_tx_params(
         self, w3: Web3, chain: str, policy: str, from_address: str
     ) -> Dict[str, Any]:
-        max_fee, priority = self._eip1559_fees(w3, policy)
+        fees = self._fee_params(w3, policy)
         return {
             "from": from_address,
             "chainId": int(self.chains[chain]["chain_id"]),
-            "nonce": w3.eth.get_transaction_count(from_address),
-            "maxFeePerGas": max_fee,
-            "maxPriorityFeePerGas": priority,
+            "nonce": self._get_pending_nonce(w3, from_address),
+            **fees,
         }
+
+    def _simulate_tx(self, w3: Web3, tx: Dict[str, Any]) -> Optional[int]:
+        """Run pre-broadcast estimate_gas to fail closed on contract reverts."""
+        est_fn = getattr(getattr(w3, "eth", None), "estimate_gas", None)
+        if not callable(est_fn):
+            return None
+        try:
+            sim_tx = {
+                k: v
+                for k, v in tx.items()
+                if k in ("from", "to", "value", "data") and v is not None
+            }
+            if not sim_tx.get("to"):
+                return None
+            estimated = est_fn(sim_tx)
+            if isinstance(estimated, int) and estimated > 0:
+                return estimated
+            return None
+        except Exception as exc:
+            msg = str(exc).lower()
+            if any(
+                tok in msg
+                for tok in (
+                    "revert",
+                    "execution reverted",
+                    "insufficient funds",
+                    "out of gas",
+                    "invalid opcode",
+                )
+            ):
+                raise _SimulationRevertedError(str(exc)) from exc
+            return None
 
     def _approve_router_if_needed(
         self,
@@ -787,15 +1120,30 @@ class EvmTxHandlerSkill(BaseSkill):
         amount_wei: int,
         policy: str,
         owner: str,
+        *,
+        approval_mode: str = "exact",
     ) -> Optional[str]:
         erc20 = w3.eth.contract(address=token_address, abi=ERC20_ABI)
         allowance = erc20.functions.allowance(owner, router_address).call()
         if allowance >= amount_wei:
             return None
+        target_allowance = MAX_UINT256 if approval_mode == "unlimited" else amount_wei
+        if allowance > 0 and token_address.lower() in _ZERO_RESET_TOKENS:
+            reset_base = self._base_tx_params(w3, chain, policy, owner)
+            reset_tx = erc20.functions.approve(router_address, 0).build_transaction(
+                reset_base
+            )
+            reset_hash = self._sign_and_send(w3, reset_tx)
+            reset_receipt = self._wait_receipt(w3, reset_hash)
+            if not reset_receipt.get("success"):
+                raise ValueError(
+                    "ERC-20 allowance zero-reset transaction failed before approve."
+                )
         base = self._base_tx_params(w3, chain, policy, owner)
-        tx = erc20.functions.approve(router_address, MAX_UINT256).build_transaction(
-            base
-        )
+        tx = erc20.functions.approve(
+            router_address, target_allowance
+        ).build_transaction(base)
+        self._simulate_tx(w3, tx)
         return self._sign_and_send(w3, tx)
 
     def _build_swap_transaction(
@@ -864,14 +1212,19 @@ class EvmTxHandlerSkill(BaseSkill):
         if missing:
             return self._error(f"Cannot execute; missing fields: {', '.join(missing)}.")
 
-        quote = self._build_quote(resolved)
+        quote = self._build_quote(resolved, read_only=False)
         self._enforce_max_trade_usd(quote)
 
         chain = quote["chain"]
         w3 = self._get_web3(chain)
         account = self._account()
-        router_address = Web3.to_checksum_address(self.chains[chain]["router_v2"])
+        router_address = self._require_swap_chain_field(chain, "router_v2")
         policy = resolved.get("gas_policy", "normal")
+        approval_mode = str(
+            resolved.get("approval_mode")
+            or self.user_config.get("approval_mode")
+            or "exact"
+        ).lower()
         amount_in = int(quote["amount_in_wei"])
         token_in = quote["token_in"]
 
@@ -883,24 +1236,30 @@ class EvmTxHandlerSkill(BaseSkill):
             account.address,
             policy,
             needs_gas=True,
+            gas_units=_SWAP_GAS_BUFFER,
         )
         if balance_issue:
             return balance_issue
         if token_in.get("native"):
-            gas_buffer = self._estimate_gas_buffer_wei(w3, policy)
+            native_sym, native_dec = self._native_meta(chain)
+            gas_buffer = self._estimate_gas_buffer_wei(
+                w3, policy, gas_units=_SWAP_GAS_BUFFER
+            )
             native_bal = self._token_balance_wei(w3, chain, token_in, account.address)
             if native_bal < amount_in + gas_buffer:
                 return {
                     "status": "insufficient_balance",
-                    "message": "Insufficient native ETH for swap amount and gas.",
+                    "message": (
+                        f"Insufficient native {native_sym.upper()} for swap amount and gas."
+                    ),
                     "agent_hint": (
-                        "The agent wallet needs enough ETH to cover the swap input and "
-                        "estimated gas. Re-quote after topping up ETH."
+                        f"The agent wallet needs enough {native_sym.upper()} to cover the swap input "
+                        f"and estimated gas. Re-quote after topping up {native_sym.upper()}."
                     ),
                     "balance": {
-                        "asset": "eth",
-                        "available": self._from_wei(native_bal, 18),
-                        "required": self._from_wei(amount_in + gas_buffer, 18),
+                        "asset": native_sym,
+                        "available": self._from_wei(native_bal, native_dec),
+                        "required": self._from_wei(amount_in + gas_buffer, native_dec),
                     },
                 }
 
@@ -914,6 +1273,7 @@ class EvmTxHandlerSkill(BaseSkill):
                 amount_in,
                 policy,
                 account.address,
+                approval_mode=approval_mode,
             )
             if approve_tx_hash:
                 approve_receipt = self._wait_receipt(w3, approve_tx_hash)
@@ -923,6 +1283,7 @@ class EvmTxHandlerSkill(BaseSkill):
         swap_tx = self._build_swap_transaction(
             w3, chain, quote, account.address, policy, account.address
         )
+        self._simulate_tx(w3, swap_tx)
         tx_hash = self._sign_and_send(w3, swap_tx)
         receipt = self._wait_receipt(w3, tx_hash)
 
@@ -960,23 +1321,85 @@ class EvmTxHandlerSkill(BaseSkill):
             }
         return None
 
+    def _fee_params(self, w3: Web3, policy: str) -> Dict[str, int]:
+        """Compute EIP-1559 fee dict (maxFeePerGas >= maxPriorityFeePerGas) or legacy gasPrice."""
+        policy = policy if policy in _GAS_MULTIPLIERS else "normal"
+        base_mult, tip_mult = _GAS_MULTIPLIERS[policy]
+
+        base_fee: Optional[int] = None
+        explicit_legacy = False
+        try:
+            latest = w3.eth.get_block("latest")
+            if isinstance(latest, Mapping):
+                raw_bf = latest.get("baseFeePerGas")
+                if (
+                    isinstance(raw_bf, int)
+                    and not isinstance(raw_bf, bool)
+                    and raw_bf > 0
+                ):
+                    base_fee = raw_bf
+                else:
+                    explicit_legacy = True
+        except Exception:
+            base_fee = None
+
+        if explicit_legacy:
+            gas_price = int(w3.eth.gas_price)
+            return {"gasPrice": max(1, int(gas_price * base_mult))}
+
+        if base_fee is not None:
+            priority_raw: Optional[int] = None
+            try:
+                mpf = w3.eth.max_priority_fee
+                if isinstance(mpf, int) and not isinstance(mpf, bool) and mpf >= 0:
+                    priority_raw = mpf
+            except Exception:
+                priority_raw = None
+            if priority_raw is None:
+                one_gwei = int(w3.to_wei(1, "gwei"))
+                priority_raw = min(max(base_fee // 10, 1), one_gwei)
+            priority = max(1, int(priority_raw * tip_mult))
+            max_fee = max(int(base_fee * base_mult) + priority, priority)
+            return {
+                "maxFeePerGas": max_fee,
+                "maxPriorityFeePerGas": priority,
+            }
+
+        # Fallback when RPC/mock does not expose latest block dict
+        gas_price = int(w3.eth.gas_price)
+        one_gwei = int(w3.to_wei(1, "gwei"))
+        raw_tip = min(max(gas_price // 10, 1), one_gwei)
+        priority = max(1, int(raw_tip * tip_mult))
+        max_fee = max(int(gas_price * base_mult) + priority, priority)
+        return {
+            "maxFeePerGas": max_fee,
+            "maxPriorityFeePerGas": priority,
+        }
+
     def _estimate_gas(self, w3: Web3, policy: str) -> Dict[str, Any]:
         policy = policy if policy in _GAS_MULTIPLIERS else "normal"
-        base_fee = w3.eth.gas_price
-        max_mult, tip_gwei = _GAS_MULTIPLIERS[policy]
-        max_fee = int(base_fee * max_mult)
-        priority = w3.to_wei(tip_gwei, "gwei")
+        fees = self._fee_params(w3, policy)
+        if "gasPrice" in fees:
+            return {
+                "policy": policy,
+                "type": "legacy",
+                "gas_price_gwei": str(Decimal(fees["gasPrice"]) / Decimal(10**9)),
+            }
         return {
             "policy": policy,
-            "max_fee_gwei": str(Decimal(max_fee) / Decimal(10**9)),
-            "max_priority_fee_gwei": str(Decimal(priority) / Decimal(10**9)),
+            "type": "eip1559",
+            "max_fee_gwei": str(Decimal(fees["maxFeePerGas"]) / Decimal(10**9)),
+            "max_priority_fee_gwei": str(
+                Decimal(fees["maxPriorityFeePerGas"]) / Decimal(10**9)
+            ),
         }
 
     def _eip1559_fees(self, w3: Web3, policy: str) -> Tuple[int, int]:
-        policy = policy if policy in _GAS_MULTIPLIERS else "normal"
-        base_fee = w3.eth.gas_price
-        max_mult, tip_gwei = _GAS_MULTIPLIERS[policy]
-        return int(base_fee * max_mult), w3.to_wei(tip_gwei, "gwei")
+        fees = self._fee_params(w3, policy)
+        if "gasPrice" in fees:
+            gp = fees["gasPrice"]
+            return gp, gp
+        return fees["maxFeePerGas"], fees["maxPriorityFeePerGas"]
 
     def _sign_and_send(self, w3: Web3, tx: Dict[str, Any]) -> str:
         signed = self._account().sign_transaction(tx)
@@ -1009,6 +1432,68 @@ class EvmTxHandlerSkill(BaseSkill):
                 "Confirm recipient, asset, amount, and chain with the user before "
                 "calling transfer with confirmed: true."
             )
+            # Build a rich transfer preview when intent fields are present
+            try:
+                resolved = self._merge_intent({**intent, "side": "send"})
+                chain = resolved["chain"]
+                if (
+                    resolved.get("target_asset")
+                    and resolved.get("amount") is not None
+                    and resolved.get("recipient")
+                ):
+                    recipient_detail = self._resolve_recipient_detail(
+                        str(resolved["recipient"])
+                    )
+                    if recipient_detail.get("status") != "resolved":
+                        resp = dict(recipient_detail)
+                        resp["action"] = "transfer"
+                        if resp.get("status") == "error":
+                            resp["message"] = resp.get("message") or resp.get(
+                                "agent_hint"
+                            )
+                        return resp
+                    preview: Dict[str, Any] = {
+                        "chain": chain,
+                        "asset": str(resolved["target_asset"]),
+                        "amount": str(resolved["amount"]),
+                        "recipient_resolved": str(recipient_detail["address"]),
+                        "recipient_source": recipient_detail.get("recipient_source"),
+                        "recipient_name": recipient_detail.get("recipient_name"),
+                    }
+                    try:
+                        w3 = self._get_web3(chain, read_only=True)
+                        token = self._resolve_token_meta(
+                            chain, str(resolved["target_asset"]), w3=w3
+                        )
+                        preview["asset"] = token["symbol"]
+                        policy = resolved.get("gas_policy", "normal")
+                        preview["gas_estimate"] = self._estimate_gas(w3, policy)
+                        if self._wallet_key_configured():
+                            acct = self._account()
+                            amt_wei = self._to_wei(
+                                float(resolved["amount"]), token["decimals"]
+                            )
+                            gas_u = (
+                                _NATIVE_TRANSFER_GAS
+                                if token.get("native")
+                                else _ERC20_TRANSFER_GAS
+                            )
+                            bal_err = self._preflight_spend_balance(
+                                w3,
+                                chain,
+                                token,
+                                amt_wei,
+                                acct.address,
+                                policy,
+                                needs_gas=not token.get("native"),
+                                gas_units=gas_u,
+                            )
+                            preview["balance_sufficient"] = bal_err is None
+                    except Exception:
+                        pass
+                    need_confirm["preview"] = preview
+            except Exception:
+                pass
             return need_confirm
 
         missing_key = self._require_wallet_key()
@@ -1035,12 +1520,13 @@ class EvmTxHandlerSkill(BaseSkill):
             return response
 
         recipient = str(recipient_detail["address"])
-        token = self._resolve_token_meta(chain, str(resolved["target_asset"]))
         w3 = self._get_web3(chain)
+        token = self._resolve_token_meta(chain, str(resolved["target_asset"]), w3=w3)
         amount_wei = self._to_wei(float(resolved["amount"]), token["decimals"])
         policy = resolved.get("gas_policy", "normal")
 
         account = self._account()
+        gas_units = _NATIVE_TRANSFER_GAS if token.get("native") else _ERC20_TRANSFER_GAS
         balance_issue = self._preflight_spend_balance(
             w3,
             chain,
@@ -1049,46 +1535,47 @@ class EvmTxHandlerSkill(BaseSkill):
             account.address,
             policy,
             needs_gas=not token.get("native"),
+            gas_units=gas_units,
         )
         if balance_issue:
             return balance_issue
         if token.get("native"):
-            gas_buffer = self._estimate_gas_buffer_wei(w3, policy)
+            native_sym, native_dec = self._native_meta(chain)
+            gas_buffer = self._estimate_gas_buffer_wei(
+                w3, policy, gas_units=_NATIVE_TRANSFER_GAS
+            )
             native_bal = w3.eth.get_balance(account.address)
             if native_bal < amount_wei + gas_buffer:
                 return {
                     "status": "insufficient_balance",
-                    "message": "Insufficient native ETH for transfer amount and gas.",
-                    "agent_hint": "Top up the agent wallet with ETH on this chain and retry.",
+                    "message": (
+                        f"Insufficient native {native_sym.upper()} for transfer amount and gas."
+                    ),
+                    "agent_hint": (
+                        f"Top up the agent wallet with {native_sym.upper()} on {chain} and retry."
+                    ),
                     "balance": {
-                        "asset": "eth",
-                        "available": self._from_wei(native_bal, 18),
-                        "required": self._from_wei(amount_wei + gas_buffer, 18),
+                        "asset": native_sym,
+                        "available": self._from_wei(native_bal, native_dec),
+                        "required": self._from_wei(amount_wei + gas_buffer, native_dec),
                     },
                 }
 
-        chain_id = int(self.chains[chain]["chain_id"])
-        max_fee, priority = self._eip1559_fees(w3, policy)
-        base_tx: Dict[str, Any] = {
-            "from": account.address,
-            "chainId": chain_id,
-            "nonce": w3.eth.get_transaction_count(account.address),
-            "maxFeePerGas": max_fee,
-            "maxPriorityFeePerGas": priority,
-        }
+        base_tx = self._base_tx_params(w3, chain, policy, account.address)
 
         if token.get("native"):
             tx = {
                 **base_tx,
                 "to": recipient,
                 "value": amount_wei,
-                "gas": 21_000,
+                "gas": _NATIVE_TRANSFER_GAS,
             }
         else:
             contract = w3.eth.contract(address=token["address"], abi=ERC20_ABI)
             tx = contract.functions.transfer(recipient, amount_wei).build_transaction(
                 base_tx
             )
+            self._simulate_tx(w3, tx)
 
         tx_hash = self._sign_and_send(w3, tx)
         receipt = self._wait_receipt(w3, tx_hash)
@@ -1102,7 +1589,97 @@ class EvmTxHandlerSkill(BaseSkill):
             "receipt": receipt,
         }
 
-    # --- Read-only ---
+    # --- Read-only & diagnostics ---
+
+    def _action_setup_check(
+        self, intent: Dict[str, Any], params: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Self-diagnose wallet key, RPC config, optional live ping, and address book."""
+        wallet_ok = self._wallet_key_configured()
+        wallet_addr = self._wallet_address() if wallet_ok else None
+        ping = bool(intent.get("ping") or params.get("ping") or False)
+
+        requested_chain = intent.get("chain")
+        if requested_chain:
+            check_chains = [self._chain_key(str(requested_chain))]
+        else:
+            default_ch = str(
+                self.user_config.get("default_chain") or "ethereum"
+            ).lower()
+            check_chains = [default_ch]
+            for c in ("ethereum", "base"):
+                if c in self.chains and c not in check_chains:
+                    check_chains.append(c)
+
+        missing_items: List[str] = []
+        cli_commands: List[str] = []
+        if not wallet_ok:
+            env_name = self._private_key_env()
+            missing_items.append(f"wallet_key:{env_name}")
+            cli_commands.append(f"# Add {env_name}=0x... to your local .env file")
+
+        chains_status: Dict[str, Any] = {}
+        for ch in check_chains:
+            cfg = self.chains.get(ch) or {}
+            env_key = str(cfg.get("rpc_env") or f"{ch.upper()}_RPC_URL")
+            native_sym, native_dec = self._native_meta(ch)
+            entry: Dict[str, Any] = {
+                "chain_id": cfg.get("chain_id"),
+                "native_symbol": native_sym,
+                "swap_supported": bool(cfg.get("router_v2") and cfg.get("weth")),
+                "rpc_env": env_key,
+            }
+            try:
+                _url, source = self._rpc_url_with_source(ch, read_only=True)
+                entry["rpc_status"] = source
+                if ping:
+                    w3 = self._get_web3(ch, read_only=True)
+                    entry["live_chain_id"] = int(w3.eth.chain_id)
+                    entry["rpc_reachable"] = True
+                    if wallet_addr:
+                        bal = w3.eth.get_balance(wallet_addr)
+                        entry["native_balance"] = self._from_wei(bal, native_dec)
+            except _MissingRpcError:
+                entry["rpc_status"] = "missing"
+                missing_items.append(f"rpc:{ch}:{env_key}")
+                cli_commands.append(f"skillware evm rpc set {ch} <https-rpc-url>")
+            except Exception as exc:
+                entry["rpc_reachable"] = False
+                entry["rpc_error"] = self._safe_error_message(exc)
+            chains_status[ch] = entry
+
+        ab_exists = False
+        ab_path_str = ""
+        try:
+            from skillware.core.mail_config import resolve_addressbook_path
+
+            ab_path = resolve_addressbook_path(skill_data_dir=Path(self._data_dir))
+            ab_path_str = str(ab_path)
+            ab_exists = ab_path.is_file()
+        except Exception:
+            pass
+
+        if any(item.startswith("rpc:") for item in missing_items):
+            cli_commands.insert(0, "skillware evm init")
+
+        status = "ready" if not missing_items else "needs_setup"
+        return {
+            "status": status,
+            "wallet_configured": wallet_ok,
+            "wallet_address": wallet_addr,
+            "default_chain": self.user_config.get("default_chain", "ethereum"),
+            "approval_mode": self.user_config.get("approval_mode", "exact"),
+            "allow_public_rpc_fallback": self._allow_public_rpc_fallback(),
+            "preferences_path": str(self._user_config_path()),
+            "addressbook": {"path": ab_path_str, "exists": ab_exists},
+            "chains": chains_status,
+            "missing_items": missing_items,
+            "setup": {
+                "cli_commands": cli_commands,
+                "docs": "docs/skills/defi/evm_tx_handler.md",
+                "evm_config_docs": "docs/usage/evm_operator_config.md",
+            },
+        }
 
     def _action_balances(
         self, intent: Dict[str, Any], _params: Dict[str, Any]
@@ -1112,16 +1689,19 @@ class EvmTxHandlerSkill(BaseSkill):
             return missing_key
 
         chain = self._chain_key(intent.get("chain"))
-        w3 = self._get_web3(chain)
+        w3 = self._get_web3(chain, read_only=True)
         address = self._wallet_address()
         chain_tokens = self.tokens.get(chain) or {}
         balances: Dict[str, str] = {}
 
+        native_sym, native_dec = self._native_meta(chain)
         native_bal = w3.eth.get_balance(address)
-        balances["eth"] = self._from_wei(native_bal, 18)
+        balances[native_sym] = self._from_wei(native_bal, native_dec)
 
         for symbol, meta in chain_tokens.items():
-            if meta.get("native"):
+            if not isinstance(meta, dict) or meta.get("native"):
+                continue
+            if not meta.get("address"):
                 continue
             contract = w3.eth.contract(
                 address=Web3.to_checksum_address(meta["address"]), abi=ERC20_ABI
@@ -1129,12 +1709,16 @@ class EvmTxHandlerSkill(BaseSkill):
             raw = contract.functions.balanceOf(address).call()
             balances[symbol] = self._from_wei(raw, int(meta["decimals"]))
 
-        return {
+        resp: Dict[str, Any] = {
             "status": "ready",
             "chain": chain,
+            "native_symbol": native_sym,
             "address": address,
             "balances": balances,
         }
+        if self._rpc_source(chain, read_only=True) == "public_fallback":
+            resp["rpc_source"] = "public_fallback"
+        return resp
 
     def _action_wallet_info(
         self, _intent: Dict[str, Any], _params: Dict[str, Any]
@@ -1154,15 +1738,25 @@ class EvmTxHandlerSkill(BaseSkill):
                 "confirm_before_send",
                 "slippage_bps",
                 "max_trade_usd",
+                "approval_mode",
+                "allow_public_rpc_fallback",
             )
             if k in self.user_config
         }
+        swap_chains = [
+            name
+            for name, cfg in self.chains.items()
+            if isinstance(cfg, dict) and cfg.get("router_v2") and cfg.get("weth")
+        ]
         return {
             "status": "ready",
             "address": address,
             "supported_chains": list(self.chains.keys()),
+            "swap_supported_chains": swap_chains,
             "preferences": prefs,
+            "preferences_path": str(self._user_config_path()),
             "capabilities": {
+                "setup_check": True,
                 "resolve": True,
                 "quote": True,
                 "preview": True,
@@ -1188,8 +1782,21 @@ class EvmTxHandlerSkill(BaseSkill):
         if "gas_policy" in updates and updates["gas_policy"] not in _GAS_MULTIPLIERS:
             return self._error("Invalid gas_policy in preferences.")
 
-        self._save_user_config(updates)
-        return {"status": "updated", "preferences": copy.deepcopy(self.user_config)}
+        if "approval_mode" in updates:
+            amode = str(updates["approval_mode"]).strip().lower()
+            if amode not in ("exact", "unlimited"):
+                return self._error(
+                    "Invalid approval_mode in preferences; use 'exact' or 'unlimited'."
+                )
+            updates = dict(updates)
+            updates["approval_mode"] = amode
+
+        saved_path = self._save_user_config(updates)
+        return {
+            "status": "updated",
+            "preferences": copy.deepcopy(self.user_config),
+            "preferences_path": str(saved_path),
+        }
 
     # --- Helpers ---
 
@@ -1199,13 +1806,18 @@ class EvmTxHandlerSkill(BaseSkill):
 
     def _safe_error_message(self, exc: Exception) -> str:
         text = str(exc)
-        for key, value in os.environ.items():
-            if not value or len(value) < 8:
+        secret_keys: List[str] = list(self._wallet_env_names()) + ["COINGECKO_API_KEY"]
+        for cfg in self.chains.values():
+            if isinstance(cfg, dict) and cfg.get("rpc_env"):
+                secret_keys.append(str(cfg["rpc_env"]))
+        for key in secret_keys:
+            val = self.credential(key)
+            if not val or len(str(val)) < 8:
                 continue
-            if any(s in key.upper() for s in _SENSITIVE_ENV_SUFFIXES):
-                text = text.replace(value, "[REDACTED]")
-                if value.startswith("0x"):
-                    text = text.replace(value[2:], "[REDACTED]")
+            sval = str(val)
+            text = text.replace(sval, "[REDACTED]")
+            if sval.startswith("0x"):
+                text = text.replace(sval[2:], "[REDACTED]")
         cfg_key = (self.config or {}).get(self._private_key_env())
         if cfg_key and len(str(cfg_key)) >= 8:
             text = text.replace(str(cfg_key), "[REDACTED]")
