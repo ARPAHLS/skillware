@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/skillware_logo.png" alt="Skillware Logo" width="400px" />
+  <img src="https://raw.githubusercontent.com/ARPAHLS/skillware/main/assets/skillware_logo.png" alt="Skillware Logo" width="400px" />
 
   A Python framework for modular, self-contained skill management for machines.
 </div>
@@ -27,7 +27,7 @@
   <a href="#contributing">Contributing</a> •
   <a href="#stats">Stats</a> •
   <a href="#citing">Citing</a> •
-  <a href="CHANGELOG.md">Changelog</a> •
+  <a href="https://github.com/ARPAHLS/skillware/blob/main/CHANGELOG.md">Changelog</a> •
   <a href="#contact">Contact</a>
 </div>
 
@@ -39,7 +39,7 @@
 
 ## Mission
 
-Every new agent stack tends to reinvent tool schemas, system prompts, and safety rules. **Skillware** packages each capability as a self-contained bundle and adapts it to **Gemini**, **Claude**, **OpenAI**, **Ollama**, and other OpenAI-compatible hosts. For the full story and roadmap, see **[Vision](docs/vision.md)**.
+Every new agent stack tends to reinvent tool schemas, system prompts, and safety rules. **Skillware** packages each capability as a self-contained bundle and adapts it to **Gemini**, **Claude**, **OpenAI**, **Ollama**, and other OpenAI-compatible hosts. For the full story and roadmap, see **[Vision](https://github.com/ARPAHLS/skillware/blob/main/docs/vision.md)**.
 
 A **Skill** in this framework provides everything a host agent needs to use a capability in a domain:
 
@@ -49,11 +49,11 @@ A **Skill** in this framework provides everything a host agent needs to use a ca
 4. **Assurance**: Offline tests that Effect honors Contract before a skill joins the registry.
 5. **Interface**: Standardized tool schemas for any LLM or agent runtime.
 
-Optional **Corpus** and **Reference** assets extend bundles when needed. Every bundled registry skill also ships **Presentation** (`card.json`) for catalog and UI metadata. Full reference: [Introduction — Skill anatomy](docs/introduction.md#skill-anatomy).
+Optional **Corpus** and **Reference** assets extend bundles when needed. Every bundled registry skill also ships **Presentation** (`card.json`) for catalog and UI metadata. Full reference: [Introduction — Skill anatomy](https://github.com/ARPAHLS/skillware/blob/main/docs/introduction.md#skill-anatomy).
 
 ### Skill library
 
-Browse capabilities by category in [Supported Agent Skill Categories](#supported-agent-skill-categories), the [Skill library](docs/skills/README.md), the [documentation sitemap](docs/sitemap.md), or on our <a href="https://skillware.site/skills" target="_blank" rel="noopener noreferrer">site&nbsp;↗</a>.
+Browse capabilities by category in [Supported Agent Skill Categories](#supported-agent-skill-categories), the [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md), the [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md), or on our <a href="https://skillware.site/skills" target="_blank" rel="noopener noreferrer">site&nbsp;↗</a>.
 
 ## How it works
 
@@ -63,7 +63,7 @@ flowchart LR
     Loader -->|Adapt| AnyHost["Any Host"]
 ```
 
-Install the registry once. Skillware loads a bundle, adapts it to your host's tool format, and your app runs the agent loop (Gemini, Claude, Ollama, custom scripts, …). See the [Introduction](docs/introduction.md) for loader details, [Agent loops](docs/usage/agent_loops.md) for the execution pattern, and [Skill chaining](docs/usage/skill_chaining.md) for multi-skill sessions (`SkillContext`, named `chains:`).
+Install the registry once. Skillware loads a bundle, adapts it to your host's tool format, and your app runs the agent loop (Gemini, Claude, Ollama, custom scripts, …). See the [Introduction](https://github.com/ARPAHLS/skillware/blob/main/docs/introduction.md) for loader details, [Agent loops](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/agent_loops.md) for the execution pattern, and [Skill chaining](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/skill_chaining.md) for multi-skill sessions (`SkillContext`, named `chains:`).
 
 ## Comparison
 
@@ -85,13 +85,13 @@ Mission-critical enterprise workflows—such as financial transaction screening,
 
 > **Run-to-run determinism across 40 seeded replays:** Unassisted script generation scatters across an erratic score distribution (mean 61.0, σ = 4.1). Skillware contracts run-to-run variance by 5.1× (mean 88.2, σ = 0.8), establishing the reproducibility needed for regulated enterprise production.
 
-To see how Skillware architecturally compares against MCP, Agent Skills, Antigravity, and LangChain, read [COMPARISON.md](COMPARISON.md). For empirical telemetry, stress crucibles, and 23-model benchmark evaluations, visit the [Skillware-Bench repository](https://github.com/ARPAHLS/skillware-bench).
+To see how Skillware architecturally compares against MCP, Agent Skills, Antigravity, and LangChain, read [COMPARISON.md](https://github.com/ARPAHLS/skillware/blob/main/COMPARISON.md). For empirical telemetry, stress crucibles, and 23-model benchmark evaluations, visit the [Skillware-Bench repository](https://github.com/ARPAHLS/skillware-bench).
 
 ## Architecture
 
 This repository is organized into a core framework, a registry of skills, and
 documentation. Runnable provider scripts are indexed in
-[examples/README.md](examples/README.md).
+[examples/README.md](https://github.com/ARPAHLS/skillware/blob/main/examples/README.md).
 
 ```text
 Skillware/
@@ -125,24 +125,24 @@ Skillware/
 
 ## Supported Agent Skill Categories
 
-Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](docs/skills/README.md). Crawl map: [documentation sitemap](docs/sitemap.md).
+Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Crawl map: [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md).
 
 | Category | Skills | Description |
 | :--- | :---: | :--- |
-| [Data Engineering](docs/skills/data_engineering/README.md) | 5 | Datasets, generation, and ETL-style tooling |
-| [Compliance](docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
-| [DeFi](docs/skills/defi/README.md) | 3 | On-chain ops, trading, and agent wallet management |
-| [Finance](docs/skills/finance/README.md) | 3 | Fintech, blockchain, payments, and financial services |
-| [Monitoring](docs/skills/monitoring/README.md) | 3 | Agent loop observability, budget gates, RPC health, and task control |
-| [Office](docs/skills/office/README.md) | 3 | Documents, desktop work, and productivity automation |
-| [Security](docs/skills/security/README.md) | 3 | Defenses for untrusted input reaching logical systems |
-| [Creative](docs/skills/creative/README.md) | 2 | Image processing, media editing, and creative utilities |
-| [Optimization](docs/skills/optimization/README.md) | 2 | Middleware, efficiency, and token economics |
-| [Bio](docs/skills/bio/README.md) | 1 | Life sciences, bioinformatics, genomics, and biotechnology |
-| [Dev Tools](docs/skills/dev_tools/README.md) | 1 | Developer workflows, repo tooling, and coding |
-| [Linguistics](docs/skills/linguistics/README.md) | 1 | Language adapters and internet-register lexicons |
-| [Networking](docs/skills/networking/README.md) | 1 | Egress proxy rotation, multi-region inspection, and transport middleware |
-| [Wellness](docs/skills/wellness/README.md) | 1 | Coaching guardrails and mental health support |
+| [Data Engineering](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/data_engineering/README.md) | 5 | Datasets, generation, and ETL-style tooling |
+| [Compliance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
+| [DeFi](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/defi/README.md) | 3 | On-chain ops, trading, and agent wallet management |
+| [Finance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/finance/README.md) | 3 | Fintech, blockchain, payments, and financial services |
+| [Monitoring](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/monitoring/README.md) | 3 | Agent loop observability, budget gates, RPC health, and task control |
+| [Office](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/office/README.md) | 3 | Documents, desktop work, and productivity automation |
+| [Security](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/security/README.md) | 3 | Defenses for untrusted input reaching logical systems |
+| [Creative](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/creative/README.md) | 2 | Image processing, media editing, and creative utilities |
+| [Optimization](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/optimization/README.md) | 2 | Middleware, efficiency, and token economics |
+| [Bio](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/bio/README.md) | 1 | Life sciences, bioinformatics, genomics, and biotechnology |
+| [Dev Tools](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/dev_tools/README.md) | 1 | Developer workflows, repo tooling, and coding |
+| [Linguistics](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/linguistics/README.md) | 1 | Language adapters and internet-register lexicons |
+| [Networking](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/networking/README.md) | 1 | Egress proxy rotation, multi-region inspection, and transport middleware |
+| [Wellness](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/wellness/README.md) | 1 | Coaching guardrails and mental health support |
 
 ## Quick Start
 
@@ -164,9 +164,11 @@ cd skillware
 pip install -e ".[dev,all]"
 ```
 
-For documentation-only work, `pip install -e ".[dev]"` is enough. Skill and framework contributors should use `[dev,all]` to match CI (see [TESTING.md](docs/TESTING.md) and [Install extras](docs/usage/install_extras.md)).
+For documentation-only work, `pip install -e ".[dev]"` is enough. Skill and framework contributors should use `[dev,all]` to match CI (see [TESTING.md](https://github.com/ARPAHLS/skillware/blob/main/docs/TESTING.md) and [Install extras](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/install_extras.md)).
 
-> **Note**: Every skill has a dedicated pip extra (`pip install "skillware[category_skill]"`). The `SkillLoader` validates `manifest.yaml` on load and suggests the matching extra when packages are missing. See [Install extras](docs/usage/install_extras.md).
+> **Note**: Every skill has a dedicated pip extra (`pip install "skillware[category_skill]"`). The `SkillLoader` validates `manifest.yaml` on load and suggests the matching extra when packages are missing. See [Install extras](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/install_extras.md).
+>
+> **Unreleased features:** `main` may include skills or framework updates not yet in the latest PyPI release (tracked under `[Unreleased]` in [CHANGELOG.md](https://github.com/ARPAHLS/skillware/blob/main/CHANGELOG.md)). To install directly from `main`, run `pip install "git+https://github.com/ARPAHLS/skillware.git"`.
 
 ### 2. Verify your installation
 
@@ -177,11 +179,11 @@ skillware paths
 
 You should see a table of bundled registry skills and a paths summary confirming install and discovery. **Bundled skills from `pip install skillware` are always available** — an empty local `skills/` folder does not disable them.
 
-For path tiers, shadowing, config files, and the interactive menu, see [CLI — paths & tiers](docs/usage/cli.md#skillware-paths), [CLI — config](docs/usage/cli.md#skillware-config), and [Finding skills on disk](docs/usage/README.md#finding-skills-on-disk). If `skillware` is not on your PATH, use `python -m skillware list` ([CLI Reference](docs/usage/cli.md#running-the-cli)).
+For path tiers, shadowing, config files, and the interactive menu, see [CLI — paths & tiers](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/cli.md#skillware-paths), [CLI — config](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/cli.md#skillware-config), and [Finding skills on disk](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/README.md#finding-skills-on-disk). If `skillware` is not on your PATH, use `python -m skillware list` ([CLI Reference](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/cli.md#running-the-cli)).
 
 ### 3. Configuration
 
-**Skill paths (optional):** copy [`.skillware.yaml.example`](.skillware.yaml.example) to `.skillware.yaml` in your project root, or use the interactive menu (**`4` / `paths`**) to persist project and external skill roots. Inspect merged settings with `skillware config show`. See [CLI — config](docs/usage/cli.md#skillware-config).
+**Skill paths (optional):** copy [`.skillware.yaml.example`](https://github.com/ARPAHLS/skillware/blob/main/.skillware.yaml.example) to `.skillware.yaml` in your project root, or use the interactive menu (**`4` / `paths`**) to persist project and external skill roots. Inspect merged settings with `skillware config show`. See [CLI — config](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/cli.md#skillware-config).
 
 **API keys:** copy the environment template and add your keys.
 
@@ -197,7 +199,7 @@ cp .env.example .env
 Copy-Item .env.example .env
 ```
 
-Edit `.env` with agent keys (for example Gemini) and any keys your skills need. Agent keys power your LLM client; skill keys are declared per skill in the [Skill library](docs/skills/README.md). Operator files (`skillware addressbook init`, `skillware evm init`) live under `~/.config/skillware/` and survive upgrades. See [API keys for skills](docs/usage/api_keys.md) for `.env` setup, [Address book operator config](docs/usage/addressbook_operator_config.md), and `skillware doctor`.
+Edit `.env` with agent keys (for example Gemini) and any keys your skills need. Agent keys power your LLM client; skill keys are declared per skill in the [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Operator files (`skillware addressbook init`, `skillware evm init`) live under `~/.config/skillware/` and survive upgrades. See [API keys for skills](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/api_keys.md) for `.env` setup, [Address book operator config](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/addressbook_operator_config.md), and `skillware doctor`.
 
 ### 4. Usage Example (Gemini + Gmail)
 
@@ -205,7 +207,7 @@ Edit `.env` with agent keys (for example Gemini) and any keys your skills need. 
 pip install "skillware[office_gmail_handler,gemini]"
 ```
 
-Set `GOOGLE_API_KEY`, `GMAIL_ADDRESS`, and `GMAIL_APP_PASSWORD` in `.env` ([API keys](docs/usage/api_keys.md)). Then run the interactive loop:
+Set `GOOGLE_API_KEY`, `GMAIL_ADDRESS`, and `GMAIL_APP_PASSWORD` in `.env` ([API keys](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/api_keys.md)). Then run the interactive loop:
 
 ```bash
 python examples/gemini_gmail_minimal.py
@@ -234,21 +236,21 @@ chat = genai.Client().chats.create(
 
 **What happens:** `SkillLoader` loads the bundle (manifest, `instructions.md`, Effect class) and adapts it to a Gemini tool → Gemini receives your message plus the skill directive and calls the tool → `skill.execute()` runs structured Gmail actions (resolve recipients from the address book, search/read inbox, preview or send mail) over your dedicated agent mailbox → results (`status`, previews, `agent_hint`) return to Gemini via `from_function_response` so the model can confirm with you before sends and continue the conversation.
 
-More providers and patterns: [usage guides](docs/usage/README.md).
+More providers and patterns: [usage guides](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/README.md).
 
 ## Documentation
 
 | Topic | Links |
 | :--- | :--- |
-| **Introduction** | [Introduction](docs/introduction.md) · [Vision](docs/vision.md) · [Comparison](COMPARISON.md) |
-| **Usage guides** | [Skill Library](docs/skills/README.md) · [Category hubs](#supported-agent-skill-categories) · [Sitemap](docs/sitemap.md) · [Usage Guide](docs/usage/README.md) · [Skill chaining](docs/usage/skill_chaining.md) · [Dispatch audit trail](docs/usage/audit_trail.md) · [Gemini](docs/usage/gemini.md) · [Enterprise cloud](docs/usage/enterprise_cloud.md) · [OpenAI-compatible hosts](docs/usage/openai_compatible.md) · [Install extras](docs/usage/install_extras.md) · [Examples](examples/README.md) · [Agent Loops](docs/usage/agent_loops.md) · [API Keys](docs/usage/api_keys.md) · [CLI](docs/usage/cli.md) |
-| **Operator config** | [EVM operator config](docs/usage/evm_operator_config.md) · [Address book operator config](docs/usage/addressbook_operator_config.md) |
-| **Security** | [Skill trust model](docs/security/skill-trust-model.md) · [SECURITY.md](SECURITY.md) |
-| **Contributing** | [Contributing](CONTRIBUTING.md) · [Glossary](docs/glossary.md) · [Agent Native Workflow](docs/contributing/ai_native_workflow.md) · [Testing](docs/TESTING.md) · [Changelog](CHANGELOG.md) |
+| **Introduction** | [Introduction](https://github.com/ARPAHLS/skillware/blob/main/docs/introduction.md) · [Vision](https://github.com/ARPAHLS/skillware/blob/main/docs/vision.md) · [Comparison](https://github.com/ARPAHLS/skillware/blob/main/COMPARISON.md) |
+| **Usage guides** | [Skill Library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md) · [Category hubs](#supported-agent-skill-categories) · [Sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md) · [Usage Guide](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/README.md) · [Skill chaining](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/skill_chaining.md) · [Dispatch audit trail](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/audit_trail.md) · [Gemini](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/gemini.md) · [Enterprise cloud](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/enterprise_cloud.md) · [OpenAI-compatible hosts](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/openai_compatible.md) · [Install extras](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/install_extras.md) · [Examples](https://github.com/ARPAHLS/skillware/blob/main/examples/README.md) · [Agent Loops](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/agent_loops.md) · [API Keys](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/api_keys.md) · [CLI](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/cli.md) |
+| **Operator config** | [EVM operator config](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/evm_operator_config.md) · [Address book operator config](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/addressbook_operator_config.md) |
+| **Security** | [Skill trust model](https://github.com/ARPAHLS/skillware/blob/main/docs/security/skill-trust-model.md) · [SECURITY.md](https://github.com/ARPAHLS/skillware/blob/main/SECURITY.md) |
+| **Contributing** | [Contributing](https://github.com/ARPAHLS/skillware/blob/main/CONTRIBUTING.md) · [Glossary](https://github.com/ARPAHLS/skillware/blob/main/docs/glossary.md) · [Agent Native Workflow](https://github.com/ARPAHLS/skillware/blob/main/docs/contributing/ai_native_workflow.md) · [Testing](https://github.com/ARPAHLS/skillware/blob/main/docs/TESTING.md) · [Changelog](https://github.com/ARPAHLS/skillware/blob/main/CHANGELOG.md) |
 
 ## Contributing
 
-Skills, docs, tests, and framework fixes are welcome. Start with [Contributing](CONTRIBUTING.md), the [glossary](docs/glossary.md), [Agent Native Workflow](docs/contributing/ai_native_workflow.md), and [Testing](docs/TESTING.md). See the [Agent Code of Conduct](CODE_OF_CONDUCT.md). Open PRs with the [pull request template](.github/PULL_REQUEST_TEMPLATE.md).
+Skills, docs, tests, and framework fixes are welcome. Start with [Contributing](https://github.com/ARPAHLS/skillware/blob/main/CONTRIBUTING.md), the [glossary](https://github.com/ARPAHLS/skillware/blob/main/docs/glossary.md), [Agent Native Workflow](https://github.com/ARPAHLS/skillware/blob/main/docs/contributing/ai_native_workflow.md), and [Testing](https://github.com/ARPAHLS/skillware/blob/main/docs/TESTING.md). See the [Agent Code of Conduct](https://github.com/ARPAHLS/skillware/blob/main/CODE_OF_CONDUCT.md). Open PRs with the [pull request template](https://github.com/ARPAHLS/skillware/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
 
 ## Stats
 
@@ -275,12 +277,12 @@ If you use Skillware in research or products, please cite it using [CITATION.cff
 
 For questions, suggestions, or contributions, please open an issue or reach out to us:
 
-*   **Email**: [skillware-os@arpacorp.net](mailto:skillware-os@arpacorp.net)
-*   **Enterprise**: [skills@arpacorp.net](mailto:skills@arpacorp.net) — enterprise skills, chaining, and forward deployed engineering
-*   **Security**: [security@arpacorp.net](mailto:security@arpacorp.net) — report bugs, vulnerabilities, or other sensitive issues (see [SECURITY.md](SECURITY.md))
+*   **Email**: [skillware-os@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:skillware-os@arpacorp.net)
+*   **Enterprise**: [skills@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:skills@arpacorp.net) — enterprise skills, chaining, and forward deployed engineering
+*   **Security**: [security@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:security@arpacorp.net) — report bugs, vulnerabilities, or other sensitive issues (see [SECURITY.md](https://github.com/ARPAHLS/skillware/blob/main/SECURITY.md))
 *   **Issues**: [GitHub Issues](https://github.com/arpahls/skillware/issues)
 
-For skill-specific questions or reaching a skill's maintainer, check issuer and author details on the skill card, in the repo [Skill Library](docs/skills/README.md), or on our website's <a href="https://skillware.site/skills" target="_blank" rel="noopener noreferrer">skills catalog&nbsp;↗</a>.
+For skill-specific questions or reaching a skill's maintainer, check issuer and author details on the skill card, in the repo [Skill Library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md), or on our website's <a href="https://skillware.site/skills" target="_blank" rel="noopener noreferrer">skills catalog&nbsp;↗</a>.
 
 ---
 

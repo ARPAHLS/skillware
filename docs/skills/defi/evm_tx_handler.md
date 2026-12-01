@@ -352,7 +352,7 @@ Commits that touched this skill bundle or its catalog page ([`defi/evm_tx_handle
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
-| `TBD` | feat(defi): evm_tx_handler v0.4.0 EIP-1559/legacy gas fix, setup_check, user config persistence, multi-chain native balances, rich transfer preview, exact approvals, and simulation suite (#521) | 1 Dec 2026 | `0.4.0` | [@rosspeili](https://github.com/rosspeili) |
+| [`84e88ad01c5`](https://github.com/ARPAHLS/skillware/commit/84e88ad01c5) | feat(defi): evm_tx_handler v0.4.0 EIP-1559/legacy gas fix, setup_check, user config persistence, multi-chain native balances, rich transfer preview, exact approvals, and simulation suite (#521) | 1 Dec 2026 | `0.4.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`05e3f04`](https://github.com/ARPAHLS/skillware/commit/05e3f04874cb8928afeea2844a8ad021667da3a0) | feat(catalog): backfill Manifest v2 taxonomy and establish tag governance policy (#440) | 19 Oct 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`85d29f4`](https://github.com/ARPAHLS/skillware/commit/85d29f48bb4656af9ef3141d25c532cc5c7912b7) | docs: addressbook guide, evm tokens list, and example polish (#373, #374) | 23 Sep 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`004e8cb`](https://github.com/ARPAHLS/skillware/commit/004e8cbd82) | feat(core): shared addressbook public_0x and evm_tx_handler v0.3.0 (#373, #374) | 23 Sep 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |

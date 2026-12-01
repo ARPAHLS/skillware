@@ -393,7 +393,7 @@ def test_root_readme_has_category_index(manifested_skills: set[str]):
     found = {
         match.group(1): int(match.group(2))
         for match in re.finditer(
-            r"\]\(docs/skills/([a-z_]+)/README\.md\) \| (\d+) \|",
+            r"\]\((?:https://github\.com/ARPAHLS/skillware/blob/main/)?docs/skills/([a-z_]+)/README\.md\) \| (\d+) \|",
             text,
         )
     }
