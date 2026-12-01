@@ -1,10 +1,12 @@
-# Long-term preferences (copy to config.yaml beside this file). No secrets.
+# Long-term preferences (stored in ~/.config/skillware/evm_tx_handler.yaml via update_preferences). No secrets.
 default_chain: ethereum
 default_spend_asset: usdc
 gas_policy: normal
 confirm_before_send: true
 slippage_bps: 50
 max_trade_usd: 500
+approval_mode: exact
+allow_public_rpc_fallback: false
 private_key_env: AGENT_WALLET_PRIVATE_KEY
 # Optional guardrails (omit to allow all configured chains/tokens)
 # allowed_chains: [ethereum, base]

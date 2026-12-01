@@ -50,3 +50,6 @@ issue_drafts/
 
 # Site catalog export artifact
 site/
+
+# Local runtime and audit logs
+logs/

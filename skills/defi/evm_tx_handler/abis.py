@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 ARPA Hellenic Logical Systems
+
 """Minimal contract ABIs for Uniswap V2 router and ERC20."""
 
 ROUTER_V2_ABI = [
@@ -100,6 +103,13 @@ ERC20_ABI = [
         "stateMutability": "view",
         "inputs": [],
         "outputs": [{"name": "", "type": "uint8"}],
+    },
+    {
+        "name": "symbol",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [],
+        "outputs": [{"name": "", "type": "string"}],
     },
     {
         "name": "allowance",
