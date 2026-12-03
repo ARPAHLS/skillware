@@ -49,6 +49,7 @@ On-chain execution and trading for dedicated agent wallets (structured intent, p
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **[EVM Chain Reader](defi/evm_reader.md)** | `defi/evm_reader` | `atomic` | `0.1.0` (29 Sep 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Read-only EVM state plane — token balances, allowances, view calls, multicall batches, and addressbook resolution. |
 | **[EVM Transaction Handler](defi/evm_tx_handler.md)** | `defi/evm_tx_handler` | `workflow` | `0.4.0` (1 Dec 2026) | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Setup diagnostics, chain-aware EIP-1559/legacy gas, exact approvals, Uni V2 quote/preview/execute, and rich name-based transfers across configured EVM chains. |
+| **[Gas Estimator](defi/gas_estimator.md)** | `defi/gas_estimator` | `atomic` | `0.1.0` (2 Dec 2026) | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Read-only EIP-1559 / legacy fee + gas-limit preview for agent transfers and Uni V2 swaps. |
 | **[Token Security Scanner](defi/token_security_scanner.md)** | `defi/token_security_scanner` | `atomic` | `0.2.0` | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Read-only GoPlus token honeypot/tax/ownership report before agent trades. |
 
 ## Optimization

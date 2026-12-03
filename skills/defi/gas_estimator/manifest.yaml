@@ -1,0 +1,125 @@
+name: defi/gas_estimator
+version: 0.1.0
+tier: core
+shape: atomic
+target:
+  - software
+tags:
+  - gas
+  - eip1559
+  - fees
+  - estimation
+  - evm
+  - web3
+  - defi
+description: |
+  Read-only EIP-1559 (and legacy) fee preview for common agent operations:
+  native transfer, ERC-20 transfer, and Uni V2 swap. Returns gas_limit,
+  max fee / priority tip (or gasPrice), native cost, and optional USD when
+  the host passes eth_usd. Uses operator evm.yaml RPC via evm_config.
+short_description: "Read-only EIP-1559 fee + gas-limit preview for agent txs."
+category: defi
+issuer:
+  name: Hendobox
+  email: henryonyebuchi53@gmail.com
+  github: Hendobox
+  org: ARPAHLS
+parameters:
+  type: object
+  properties:
+    action:
+      type: string
+      description: "Action to run. Only estimate is supported in v0.1."
+      enum:
+        - estimate
+    chain:
+      type: string
+      description: "EVM config chain slug (e.g. base, ethereum, arbitrum)."
+    operation:
+      type: string
+      description: "Fixed operation template for gas_limit."
+      enum:
+        - native_transfer
+        - erc20_transfer
+        - uni_v2_swap
+    gas_tier:
+      type: string
+      description: "Fee aggressiveness. Default medium."
+      enum:
+        - low
+        - medium
+        - high
+    eth_usd:
+      type: number
+      description: "Optional native token USD price for estimated_cost_usd."
+    to:
+      type: string
+      description: >
+        Optional recipient 0x address or address-book contact query
+        (public_0x). Echoed when resolved; does not change v0.1 templates.
+    rpc_url:
+      type: string
+      description: "Optional JSON-RPC URL override (tests / one-off hosts)."
+    timeout_s:
+      type: number
+      description: "Per-request HTTP timeout in seconds. Default 5. Capped at 30."
+  required:
+    - action
+    - chain
+    - operation
+outputs:
+  status:
+    type: string
+    description: "ok | error | missing_config"
+  gas_limit:
+    type: integer
+    description: "Template gas units for the operation (constitution-capped)."
+  fee_type:
+    type: string
+    description: "eip1559 or legacy"
+  max_fee_per_gas_gwei:
+    type: string
+    description: "EIP-1559 maxFeePerGas in gwei (string decimal)."
+  max_priority_fee_gwei:
+    type: string
+    description: "EIP-1559 maxPriorityFeePerGas in gwei (string decimal)."
+  gas_price_gwei:
+    type: string
+    description: "Legacy gasPrice in gwei when fee_type is legacy."
+  estimated_cost_native:
+    type: string
+    description: "gas_limit * fee / 1e18 as a decimal string."
+  estimated_cost_usd:
+    type: number
+    description: "Present when eth_usd was provided."
+  tier:
+    type: string
+    description: "Resolved gas_tier."
+constitution: |
+  1. READ-ONLY: Never send eth_sendRawTransaction or any signing call.
+     No private keys; no broadcast.
+  2. FAIL CLOSED: Unknown chain, missing RPC, JSON-RPC errors, and
+     non-positive fees abort with status error / missing_config.
+  3. GAS CAP: Default operation gas_limit templates must not exceed 500000
+     units in v0.1. Do not invent unbounded estimates from the LLM.
+  4. HONEST FEES: Prefer on-chain baseFeePerGas for EIP-1559; use legacy
+     gasPrice only when the tip market has no base fee. Never claim L2
+     L1/blob data fees in v0.1.
+  5. SECRETS: Never echo full RPC URLs that may embed API keys; redact to host.
+  6. NOT FINANCIAL ADVICE: Fee previews are technical; actual inclusion
+     costs may differ at broadcast time.
+env_vars:
+  ETHEREUM_RPC_URL:
+    description: "JSON-RPC endpoint for ethereum when selected."
+    required: false
+  BASE_RPC_URL:
+    description: "JSON-RPC endpoint for base when selected."
+    required: false
+  ARBITRUM_RPC_URL:
+    description: "JSON-RPC endpoint for arbitrum when selected."
+    required: false
+requirements:
+  - "requests"
+presentation:
+  icon: "gauge"
+  color: "#F2C94C"

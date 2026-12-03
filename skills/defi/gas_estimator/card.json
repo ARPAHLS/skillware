@@ -1,0 +1,21 @@
+{
+  "name": "Gas Estimator",
+  "description": "Read-only EIP-1559 fee and gas-limit preview for agent transactions.",
+  "issuer": {
+    "name": "Hendobox",
+    "email": "henryonyebuchi53@gmail.com",
+    "github": "Hendobox",
+    "org": "ARPAHLS"
+  },
+  "icon": "gauge",
+  "color": "amber",
+  "ui_schema": {
+    "type": "card",
+    "fields": [
+      {"key": "status", "label": "Status", "type": "status_badge"},
+      {"key": "tier", "label": "Tier", "type": "badge"},
+      {"key": "gas_limit", "label": "Gas Limit", "type": "number"},
+      {"key": "estimated_cost_native", "label": "Native Cost", "type": "text"}
+    ]
+  }
+}
