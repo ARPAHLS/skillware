@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
+import math
 import os
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable, Dict, Mapping, Optional
 from urllib.parse import urlparse
 
@@ -23,9 +24,9 @@ from skillware.core.mail_config import (
 # (base_fee_multiplier, priority_tip_multiplier) — medium aligns with
 # defi/evm_tx_handler "normal".
 _TIER_MULTIPLIERS = {
-    "low": (1.05, 0.8),
-    "medium": (1.25, 1.0),
-    "high": (1.5, 1.5),
+    "low": (Decimal("1.05"), Decimal("0.8")),
+    "medium": (Decimal("1.25"), Decimal("1.0")),
+    "high": (Decimal("1.5"), Decimal("1.5")),
 }
 
 _OPERATION_GAS_LIMIT = {
@@ -38,6 +39,7 @@ _DEFAULT_TIMEOUT_S = 5.0
 _MAX_TIMEOUT_S = 30.0
 _GWEI = Decimal(10) ** 9
 _WEI = Decimal(10) ** 18
+_ONE_GWEI_WEI = 10**9
 
 RpcCaller = Callable[[str, str, list, float], Any]
 
@@ -60,6 +62,11 @@ def _native_str(wei: int) -> str:
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text or "0"
+
+
+def _scale_wei(amount: int, multiplier: Decimal) -> int:
+    scaled = (Decimal(amount) * multiplier).to_integral_value(rounding=ROUND_HALF_UP)
+    return max(1, int(scaled))
 
 
 class GasEstimatorSkill(BaseSkill):
@@ -132,19 +139,31 @@ class GasEstimatorSkill(BaseSkill):
         except Exception as exc:
             return {"status": "error", "error": str(exc), "chain": chain}
 
-        rpc_url_override = str(payload.get("rpc_url") or "").strip() or None
-        try:
-            rpc_url = rpc_url_override or resolve_rpc_url(
-                chain, credential_fn=self.credential
-            )
-        except Exception as exc:
-            return {
-                "status": "missing_config",
-                "error": str(exc),
-                "chain": chain,
-            }
+        native_symbol = str(chain_cfg.get("native_symbol") or "eth").upper()
 
-        timeout_s = self._as_float(payload.get("timeout_s"), _DEFAULT_TIMEOUT_S)
+        rpc_url_override = str(payload.get("rpc_url") or "").strip() or None
+        if rpc_url_override is not None:
+            validated = self._validate_rpc_url(rpc_url_override)
+            if validated.get("status") != "ok":
+                return validated
+            rpc_url = validated["url"]
+        else:
+            try:
+                rpc_url = resolve_rpc_url(chain, credential_fn=self.credential)
+            except Exception as exc:
+                return {
+                    "status": "missing_config",
+                    "error": str(exc),
+                    "chain": chain,
+                }
+
+        timeout_raw = payload.get("timeout_s")
+        try:
+            timeout_s = self._as_finite_float(
+                timeout_raw, _DEFAULT_TIMEOUT_S, field="timeout_s"
+            )
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc), "chain": chain}
         timeout_s = max(0.1, min(timeout_s, _MAX_TIMEOUT_S))
 
         try:
@@ -152,7 +171,7 @@ class GasEstimatorSkill(BaseSkill):
         except Exception as exc:
             return {
                 "status": "error",
-                "error": str(exc),
+                "error": self._redact_error(str(exc), rpc_url),
                 "chain": chain,
                 "endpoint": self._safe_host(rpc_url),
             }
@@ -170,6 +189,7 @@ class GasEstimatorSkill(BaseSkill):
             "status": "ok",
             "chain": chain,
             "chain_id": chain_id,
+            "native_symbol": native_symbol,
             "operation": operation,
             "tier": tier,
             "gas_limit": gas_limit,
@@ -189,18 +209,11 @@ class GasEstimatorSkill(BaseSkill):
 
         eth_usd = payload.get("eth_usd")
         if eth_usd is not None:
-            try:
-                price = float(eth_usd)
-                if price < 0:
-                    raise ValueError("eth_usd must be >= 0")
-                result["estimated_cost_usd"] = float(
-                    (Decimal(cost_wei) / _WEI * Decimal(str(price))).quantize(
-                        Decimal("0.000001"), rounding=ROUND_HALF_UP
-                    )
-                )
-                result["eth_usd"] = price
-            except (TypeError, ValueError) as exc:
-                return {"status": "error", "error": f"Invalid eth_usd: {exc}"}
+            usd = self._parse_eth_usd(eth_usd, cost_wei=cost_wei)
+            if usd.get("status") != "ok":
+                return usd
+            result["estimated_cost_usd"] = usd["estimated_cost_usd"]
+            result["eth_usd"] = usd["eth_usd"]
 
         to_raw = payload.get("to")
         if to_raw is not None and str(to_raw).strip():
@@ -223,7 +236,7 @@ class GasEstimatorSkill(BaseSkill):
             gas_price = self._read_gas_price(rpc_url, timeout_s)
             if gas_price <= 0:
                 raise ValueError("eth_gasPrice returned a non-positive value.")
-            priced = max(1, int(gas_price * base_mult))
+            priced = _scale_wei(gas_price, base_mult)
             return {
                 "fee_type": "legacy",
                 "fee_per_gas_wei": priced,
@@ -231,8 +244,8 @@ class GasEstimatorSkill(BaseSkill):
             }
 
         priority_raw = self._read_priority_fee(rpc_url, timeout_s, base_fee=base_fee)
-        priority = max(1, int(priority_raw * tip_mult))
-        max_fee = max(int(base_fee * base_mult) + priority, priority)
+        priority = _scale_wei(priority_raw, tip_mult)
+        max_fee = max(_scale_wei(base_fee, base_mult) + priority, priority)
         return {
             "fee_type": "eip1559",
             "fee_per_gas_wei": max_fee,
@@ -270,10 +283,10 @@ class GasEstimatorSkill(BaseSkill):
             value = self._parse_hex_int(raw)
             if isinstance(value, bool) or value < 0:
                 raise ValueError("invalid priority fee")
+            # 0x0 tip is valid from RPC; still apply a floor of 1 wei after scaling.
             return value
         except Exception:
-            one_gwei = 10**9
-            return min(max(base_fee // 10, 1), one_gwei)
+            return min(max(base_fee // 10, 1), _ONE_GWEI_WEI)
 
     def _resolve_to(self, raw: str) -> Dict[str, Any]:
         text = raw.strip()
@@ -353,6 +366,64 @@ class GasEstimatorSkill(BaseSkill):
             raise ValueError(str(err))
         return payload.get("result")
 
+    def _parse_eth_usd(self, eth_usd: Any, *, cost_wei: int) -> Dict[str, Any]:
+        try:
+            price = float(eth_usd)
+        except (TypeError, ValueError) as exc:
+            return {"status": "error", "error": f"Invalid eth_usd: {exc}"}
+        if not math.isfinite(price) or price < 0:
+            return {
+                "status": "error",
+                "error": "eth_usd must be a finite number >= 0.",
+            }
+        try:
+            usd = float(
+                (Decimal(cost_wei) / _WEI * Decimal(str(price))).quantize(
+                    Decimal("0.000001"), rounding=ROUND_HALF_UP
+                )
+            )
+        except (InvalidOperation, ValueError) as exc:
+            return {"status": "error", "error": f"Invalid eth_usd: {exc}"}
+        if not math.isfinite(usd):
+            return {
+                "status": "error",
+                "error": "eth_usd produced a non-finite estimated_cost_usd.",
+            }
+        return {
+            "status": "ok",
+            "estimated_cost_usd": usd,
+            "eth_usd": price,
+        }
+
+    def _validate_rpc_url(self, url: str) -> Dict[str, Any]:
+        try:
+            parsed = urlparse(url)
+        except Exception:
+            return {"status": "error", "error": f"Invalid rpc_url: {url!r}."}
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return {
+                "status": "error",
+                "error": (
+                    "rpc_url must be an http(s) URL with a hostname "
+                    "(file:// and other schemes are rejected)."
+                ),
+            }
+        return {"status": "ok", "url": url}
+
+    def _redact_error(self, message: str, rpc_url: str) -> str:
+        text = str(message or "")
+        safe = self._safe_host(rpc_url)
+        if rpc_url and rpc_url in text:
+            text = text.replace(rpc_url, safe)
+        # Also scrub common embedded-key path patterns if the host leaked alone.
+        try:
+            parsed = urlparse(rpc_url)
+            if parsed.path and len(parsed.path) > 1 and parsed.path in text:
+                text = text.replace(parsed.path, "/")
+        except Exception:
+            pass
+        return text
+
     @staticmethod
     def _parse_hex_int(raw: Any) -> int:
         if isinstance(raw, bool):
@@ -365,10 +436,13 @@ class GasEstimatorSkill(BaseSkill):
         return int(text)
 
     @staticmethod
-    def _as_float(raw: Any, default: float) -> float:
+    def _as_finite_float(raw: Any, default: float, *, field: str) -> float:
         if raw is None or raw == "":
             return default
-        return float(raw)
+        value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError(f"{field} must be a finite number.")
+        return value
 
     @staticmethod
     def _safe_host(url: str) -> str:

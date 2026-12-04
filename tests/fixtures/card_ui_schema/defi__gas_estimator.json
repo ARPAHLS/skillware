@@ -1,0 +1,39 @@
+{
+  "samples": [
+    {
+      "status": "ok",
+      "chain": "base",
+      "chain_id": 8453,
+      "native_symbol": "ETH",
+      "operation": "uni_v2_swap",
+      "tier": "medium",
+      "gas_limit": 250000,
+      "fee_type": "eip1559",
+      "max_fee_per_gas_gwei": "0.126",
+      "max_priority_fee_gwei": "0.001",
+      "estimated_cost_native": "0.0000315",
+      "endpoint": "https://mainnet.base.org"
+    },
+    {
+      "status": "ok",
+      "chain": "ethereum",
+      "chain_id": 1,
+      "native_symbol": "ETH",
+      "operation": "native_transfer",
+      "tier": "low",
+      "gas_limit": 21000,
+      "fee_type": "legacy",
+      "gas_price_gwei": "3.15",
+      "estimated_cost_native": "0.00006615",
+      "endpoint": "https://eth.example"
+    },
+    {
+      "status": "error",
+      "error": "Missing RPC URL for chain 'base'.",
+      "chain": "base",
+      "tier": "medium",
+      "gas_limit": 21000,
+      "estimated_cost_native": "0"
+    }
+  ]
+}
