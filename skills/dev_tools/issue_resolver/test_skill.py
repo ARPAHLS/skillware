@@ -2,9 +2,12 @@ import hashlib
 import json
 import unittest.mock as mock
 import os
+from pathlib import Path
 
 import pytest
 import yaml
+
+from skillware.core.loader import SkillLoader
 
 from .skill import IssueResolverSkill
 from .workflow import STAGE_ORDER
@@ -1207,3 +1210,73 @@ def test_validator_declared_in_manifest(manifest):
 )
 def test_validator_line_count(skill, markdown, expected):
     assert validate_profile(skill, markdown)["line_count"] == expected
+
+
+def test_repository_profile_workflow_with_skillware_profile(skill):
+    prepared = skill.execute({"action": "prepare", "issue_url": VALID_URL})
+    discovery = prepared["repository"]["profile_discovery"]
+    assert discovery["canonical_path"] == ".github/ISSUE_RESOLVER.md"
+    root = Path(__file__).resolve().parents[3]
+    profile_path = root / discovery["canonical_path"]
+    if not profile_path.is_file() and not (root / ".git").exists():
+        pytest.skip("The repository profile is only available in a source checkout")
+    markdown = profile_path.read_text(encoding="utf-8")
+    source = discovery["profile_urls"][0]
+    context = load_profile(skill, markdown, source)["profile_context"]
+    assert context["parse_status"] == "ok"
+    assert context["provenance"]["source"] == source
+    assert validate_profile(skill, markdown)["valid"] is True
+
+    verify = skill.execute(
+        {"action": "stage_checklist", "stage": "verify", "repository_profile": context}
+    )
+    assert verify["profile_applied"] is True
+    assert verify["repository_profile_steps"] == [
+        context["structured"]["required_checks"]
+    ]
+    assert verify["repository_profile_conditionals"] == [
+        context["structured"]["conditionals"]
+    ]
+
+    issue_number = prepared["issue"]["number"]
+    commit = skill.execute(
+        {
+            "action": "validate_commit_message",
+            "message": f"Update repository profile checks for #{issue_number}.",
+        }
+    )
+    assert commit["ok"] is True
+
+
+def test_manifest_converts_to_provider_tools(manifest):
+    bundle = {"manifest": manifest}
+    openai = SkillLoader.to_openai_tool(bundle)["function"]
+    deepseek = SkillLoader.to_deepseek_tool(bundle)["function"]
+    claude = SkillLoader.to_claude_tool(bundle)
+    bedrock = SkillLoader.to_bedrock_tool(bundle)["toolSpec"]
+    for name, schema in (
+        (openai["name"], openai["parameters"]),
+        (deepseek["name"], deepseek["parameters"]),
+        (claude["name"], claude["input_schema"]),
+        (bedrock["name"], bedrock["inputSchema"]["json"]),
+    ):
+        assert name == "dev_tools_issue_resolver"
+        assert schema == manifest["parameters"]
+
+    prompt = SkillLoader.to_ollama_prompt(bundle)
+    assert "`dev_tools/issue_resolver`" in prompt
+    assert "validate_repository_profile" in prompt
+    assert "`repository_profile` (object)" in prompt
+
+
+def test_manifest_converts_to_gemini_tool(manifest):
+    pytest.importorskip("google.genai")
+    tool = SkillLoader.to_gemini_tool({"manifest": manifest})
+    (declaration,) = tool.function_declarations
+    assert declaration.name == "dev_tools_issue_resolver"
+    properties = declaration.parameters.properties
+    assert (
+        properties["action"].enum
+        == manifest["parameters"]["properties"]["action"]["enum"]
+    )
+    assert properties["repository_profile"].type == "OBJECT"
