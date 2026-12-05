@@ -470,7 +470,7 @@ Place each skill under one top-level directory under `skills/`. Use an existing 
 | `finance` | Fintech, blockchain, payments, and financial services | `wallet_screening`, `uk_companies_house_handler` |
 | `linguistics` | Language adapters and internet-register lexicons | `korean_slang` |
 | `office` | Documents, desktop work, and productivity automation | `pdf_form_filler`, `gmail_handler` |
-| `optimization` | Middleware, efficiency, and token economics | `prompt_rewriter`, `context_optimizer` |
+| `optimization` | Middleware, efficiency, and token economics | `prompt_compressor`, `context_optimizer` |
 | `monitoring` | Agent loop observability, budget gates, and task control | `token_limiter`, `kpi_gate` |
 | `networking` | Transport, egress routing, and connectivity middleware | `geo_ip_rotator` |
 | `security` | Defenses for untrusted input reaching logical systems | `prompt_injection_firewall`, `deceptive_ui_guard` |

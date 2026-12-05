@@ -14,14 +14,14 @@ from skillware import SkillContext, verify_audit_log
 
 events = []
 ctx = SkillContext(
-    skills=["optimization/prompt_rewriter"],
+    skills=["optimization/prompt_compressor"],
     on_dispatch=events.append,
     audit_log_path=Path("logs/skill_audit.jsonl"),
 )
 
 result = ctx.execute(
-    "optimization/prompt_rewriter",
-    {"raw_text": "Summarize quarterly results", "compression_aggression": "low"},
+    "optimization/prompt_compressor",
+    {"action": "compress_prompt", "text": "Summarize quarterly results", "mode": "lossless"},
     audit_meta={
         "trace_id": "req-9f8e7d",
         "model": "gpt-4o",

@@ -33,7 +33,7 @@ the full playbook:
 | Agent exposes about 10 registry tools | `SkillContext(mode="brief")` + `merge_system()` + `tools()` | Brief lines save tokens while schemas carry parameter detail |
 | Small fixed skill set (≤ 3) | `SkillContext(mode="directives")` or manual concatenation | Full playbooks fit in the system budget |
 | Untrusted text arrives before the model sees it | `run_chain(...)` or a manual chain before the agent loop | The model must not choose middleware order |
-| Deterministic middleware (firewall → rewriter) | Manual chain or named YAML chain | The host owns the order and branching |
+| Deterministic middleware (firewall → compressor) | Manual chain or named YAML chain | The host owns the order and branching |
 | Full Directive is needed only after tool selection | `prepare()` then host-inject `prep.directive` on the next turn | Progressive disclosure is host-driven |
 
 ### Glossary
@@ -71,8 +71,8 @@ Project-wide role and anatomy terms live in the [glossary](../glossary.md). This
 | Goal | Constructor | Example |
 | :--- | :--- | :--- |
 | **Entire registry** | Default (no filters) | `SkillContext()` |
-| **One skill** | `skill=` | `SkillContext(skill="optimization/prompt_rewriter")` |
-| **Explicit list** | `skills=` | `SkillContext(skills=["security/prompt_injection_firewall", "optimization/prompt_rewriter"])` |
+| **One skill** | `skill=` | `SkillContext(skill="optimization/prompt_compressor")` |
+| **Explicit list** | `skills=` | `SkillContext(skills=["security/prompt_injection_firewall", "optimization/prompt_compressor"])` |
 | **Category(ies)** | `categories=` | `SkillContext(categories=["security", "compliance"])` |
 | **Root tier** | `roots=` | `SkillContext(roots="project")` or `"bundled"`, `"external"`, `"override"` |
 | **Custom path** | `roots=` | `SkillContext(roots="/opt/my-skills")` |
@@ -100,7 +100,7 @@ from skillware import SkillContext
 
 ctx = SkillContext(categories=["security"], mode="brief")
 system = ctx.merge_system(host_system_prompt)
-tools = ctx.tools("gemini")   # gemini | claude | openai | deepseek | bedrock
+tools = ctx.tools("gemini")  # gemini | claude | openai | deepseek | bedrock
 ollama_block = ctx.ollama_prompt  # brief + JSON tool blocks for Ollama prompt mode
 # Optional: secret_provider=MappingSecretProvider({...}) or a custom get() for Vault / workload identity
 ```
@@ -110,7 +110,7 @@ CLI mirror:
 ```bash
 skillware context show
 skillware context show --categories security,compliance --roots project --mode brief
-skillware context show --skill optimization/prompt_rewriter --mode directives
+skillware context show --skill optimization/prompt_compressor --mode directives
 skillware context show --export ctx.md
 ```
 
@@ -145,10 +145,13 @@ prep = ctx.prepare("compliance/tos_evaluator")
 # prep.manifest — manifest.json
 # prep.bundle — loader bundle
 
-result = ctx.execute("compliance/tos_evaluator", {
-    "target_url": url,
-    "intended_action": "research documentation",
-})
+result = ctx.execute(
+    "compliance/tos_evaluator",
+    {
+        "target_url": url,
+        "intended_action": "research documentation",
+    },
+)
 ```
 
 - **`execute()` auto-prepares** if you skip `prepare()`.
@@ -163,10 +166,12 @@ Your code owns branching, retries, and which skill runs next:
 ```python
 from skillware import SkillContext
 
-ctx = SkillContext(skills=[
-    "security/prompt_injection_firewall",
-    "optimization/prompt_rewriter",
-])
+ctx = SkillContext(
+    skills=[
+        "security/prompt_injection_firewall",
+        "optimization/prompt_compressor",
+    ]
+)
 
 fw = ctx.execute(
     "security/prompt_injection_firewall",
@@ -178,12 +183,12 @@ if not fw.get("is_safe"):
     return fw
 
 rw = ctx.execute(
-    "optimization/prompt_rewriter",
-    {"raw_text": fw["sanitized_text"], "compression_aggression": "medium"},
+    "optimization/prompt_compressor",
+    {"text": fw["sanitized_text"], "mode": "balanced"},
 )
 ```
 
-For **large documents**, insert `optimization/context_optimizer` after the firewall and **before** the main LLM (and optionally before `prompt_rewriter`):
+For **large documents**, insert `optimization/context_optimizer` after the firewall and **before** the main LLM (and optionally before `prompt_compressor`):
 
 ```python
 opt = ctx.execute(
@@ -195,7 +200,7 @@ opt = ctx.execute(
     },
 )
 # Pass opt["optimized_context"] to the main model; optionally compress further:
-# rw = ctx.execute("optimization/prompt_rewriter", {"raw_text": opt["optimized_context"], ...})
+# rw = ctx.execute("optimization/prompt_compressor", {"text": opt["optimized_context"], ...})
 ```
 
 See `examples/context_optimizer_chain_demo.py`.
@@ -207,10 +212,12 @@ For automated customer onboarding and document verification, gate downstream PII
 ```python
 from skillware import SkillContext
 
-ctx = SkillContext(skills=[
-    "security/deepfake_guard",
-    "compliance/pii_masker",
-])
+ctx = SkillContext(
+    skills=[
+        "security/deepfake_guard",
+        "compliance/pii_masker",
+    ]
+)
 
 # 1. Pre-flight authenticity check: verify MRZ check digits and photo forensics
 auth_result = ctx.execute(
@@ -245,9 +252,9 @@ Single-skill loops remain valid ([agent_loops.md](agent_loops.md)):
 ```python
 from skillware.core.loader import SkillLoader
 
-bundle = SkillLoader.load_skill("optimization/prompt_rewriter")
+bundle = SkillLoader.load_skill("optimization/prompt_compressor")
 skill = bundle["class"]()
-result = skill.execute({"raw_text": text, "compression_aggression": "low"})
+result = skill.execute({"text": text, "mode": "lossless"})
 ```
 
 Use `SkillContext` when you need **multiple tools**, **registry brief**, or **shared instances** in one session.
@@ -262,7 +269,7 @@ See [`.skillware.yaml.example`](../../.skillware.yaml.example) for reference cha
 
 | Chain | Purpose |
 | :--- | :--- |
-| `sanitize_input` | Firewall → rewriter (rewriter skipped when `is_safe` is false) |
+| `sanitize_input` | Firewall → compressor (compressor skipped when `is_safe` is false) |
 | `optimize_document_context` | Firewall → context optimizer (optimizer skipped when `is_safe` is false) |
 | `preflight_untrusted_html` | HTML-mode firewall only |
 | `scan_then_gate` | Firewall → token limiter check |
@@ -285,7 +292,7 @@ result = run_chain(
 )
 # result.status: ok | partial | failed
 # result.steps[i].status: ok | skipped | failed
-# result.final — last executed step output (firewall output when rewriter skipped)
+# result.final — last executed step output (firewall output when compressor skipped)
 # result.errors — tuple of error strings
 
 # Asynchronous execution in async agent runtimes / FastAPI:
@@ -331,14 +338,14 @@ chains:
         input_from:
           source_text: host.source_text
         map_out:
-          sanitized_text: next.raw_text
-      - skill: optimization/prompt_rewriter
+          sanitized_text: next.text
+      - skill: optimization/prompt_compressor
         when:
           prior_step: scan
           field: is_safe
           equals: true
         params:
-          compression_aggression: medium
+          mode: balanced
 ```
 
 ### Bindings
