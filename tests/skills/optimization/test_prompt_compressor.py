@@ -73,6 +73,13 @@ def test_large_prompt_all_modes(mode):
     assert elapsed < 30  # generous ceiling, catches pathological regex/loop blowups
 
 
+def test_estimate_tokens_handles_literal_special_tokens():
+    compressor = get_skill()
+    text = "Hello <|endoftext|> world"
+    expected = len(compressor.encoding.encode(text, disallowed_special=()))
+    assert compressor._estimate_tokens(text) == expected
+
+
 def test_large_prompt_savings_are_monotonic_across_modes():
     text = _verbose_prompt(1500)
     lossless = compress(text, "lossless")
@@ -161,6 +168,13 @@ def test_large_rule_list_deduplication():
     assert r["tokens_saved"] > 0
     assert all(x.startswith("Always") for x in r["deduplicated_rules"][:25])
     assert all(x.startswith("Never") for x in r["deduplicated_rules"][25:])
+
+
+def test_punctuation_only_rule_dropped():
+    rules = ["Please!", "Be concise."]
+    r = run_deduplicate_rules(rules=rules)
+    assert r["deduplicated_rules"] == ["Be concise."]
+    assert r["final_rule_count"] == 1
 
 
 def test_large_numbered_rule_string_collapses_to_one():
