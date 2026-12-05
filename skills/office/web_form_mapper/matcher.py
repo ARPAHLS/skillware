@@ -291,7 +291,7 @@ def _extract_tokens(field: FormField) -> List[str]:
         for p in parts:
             tokens.add(p)
         for i in range(len(parts) - 1):
-            tokens.add(f"{parts[i]}_{parts[i + 1]}")
+            tokens.add(f"{parts[i]}_{parts[i+1]}")
         if len(parts) >= 3:
             tokens.add("_".join(parts))
     return list(tokens)

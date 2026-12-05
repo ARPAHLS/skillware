@@ -184,7 +184,7 @@ class PromptCompressor(BaseSkill):
         if not text:
             return 0
         try:
-            return len(self.encoding.encode(text))
+            return len(self.encoding.encode(text, disallowed_special=()))
         except Exception:
             return max(1, round((len(text) / 4 + len(text.split()) * 1.3) / 2))
 
@@ -626,6 +626,9 @@ class PromptCompressor(BaseSkill):
         text = self._cleanup(text)
         text = self._restore(text, store).strip().rstrip(".;").strip()
         if not text:
+            return ""
+        # Drop rules left with no word characters (e.g. "Please!" -> "!")
+        if not re.search(r"\w", text):
             return ""
         return text[0].upper() + text[1:] + "."
 
