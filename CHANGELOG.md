@@ -10,6 +10,7 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **Skill (`dev_tools/issue_resolver` v0.4.0):** Add structured repository profile extraction, missing-section diagnostics, structural validation with line/byte counts and an advisory size warning, discovery metadata, and opt-in verify guidance without changing universal checklists ([#275](https://github.com/ARPAHLS/skillware/issues/275)).
 - **Skill (`defi/gas_estimator` v0.1.0):** Read-only EIP-1559 / legacy fee + capped gas-limit preview for `native_transfer`, `erc20_transfer`, and `uni_v2_swap` (tiers low/medium/high), operator RPC via `evm_config`, optional USD and address-book `to`, offline mock JSON-RPC fixtures ([#474](https://github.com/ARPAHLS/skillware/issues/474)).
 
 ### Changed
