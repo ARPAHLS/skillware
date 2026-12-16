@@ -1,0 +1,124 @@
+name: data_engineering/evm_explorer_exporter
+version: 0.1.0
+tier: core
+shape: workflow
+target:
+  - software
+tags:
+  - web3
+  - explorer
+  - normalization
+  - transactions
+  - evm
+description: |
+  Paginate Etherscan-class explorer APIs (txlist, tokentx, internal) or parse
+  operator-supplied CSV exports into canonical transaction rows (hash, from, to,
+  value, token, timestamp, direction) for finance/wallet_screening v2. Explicit
+  truncation flags when page caps hit. No forensic risk scoring.
+short_description: "Explorer/CSV → canonical EVM tx rows for wallet_screening."
+category: data_engineering
+issuer:
+  name: Hendobox
+  email: henryonyebuchi53@gmail.com
+  github: Hendobox
+  org: ARPAHLS
+parameters:
+  type: object
+  properties:
+    action:
+      type: string
+      description: "Action to run."
+      enum:
+        - fetch_address_txs
+        - parse_csv
+    chain:
+      type: string
+      description: "EVM chain slug. v0.1 supports ethereum."
+    address:
+      type: string
+      description: "Wallet 0x address (required for fetch; used for direction on parse_csv)."
+    mode:
+      type: string
+      description: "Explorer list mode for fetch_address_txs."
+      enum:
+        - txlist
+        - tokentx
+        - internal
+    max_pages:
+      type: integer
+      description: "Max explorer pages to fetch (default 10, capped at 10)."
+      minimum: 1
+      maximum: 10
+    path:
+      type: string
+      description: "Local CSV file path for parse_csv."
+    mapping_profile:
+      type: string
+      description: "CSV column map key under kb/explorers (default etherscan_csv)."
+    page_offset:
+      type: integer
+      description: "Rows per explorer page (default 1000, capped at 1000)."
+      minimum: 1
+      maximum: 1000
+  required:
+    - action
+outputs:
+  status:
+    type: string
+    description: "ok | error | missing_config"
+  rows:
+    type: array
+    description: "Canonical transaction rows."
+  truncated:
+    type: boolean
+    description: "True when page or row caps stopped the export early."
+  pages_fetched:
+    type: integer
+    description: "Explorer pages retrieved (fetch_address_txs only)."
+  row_count:
+    type: integer
+    description: "Number of canonical rows returned."
+  chain:
+    type: string
+    description: "Resolved chain slug."
+  address:
+    type: string
+    description: "Normalized wallet address when provided."
+  mode:
+    type: string
+    description: "Resolved fetch mode."
+  source:
+    type: string
+    description: "explorer | csv"
+  provenance:
+    type: object
+    description: "report_hash and generator for audit integrity."
+  error:
+    type: string
+    description: "Failure reason when status is not ok."
+constitution: |
+  1. DATA ONLY: Normalize and export transaction rows. Never score risk,
+     sanctions, or hop exposure — that belongs to finance/wallet_screening.
+  2. FAIL CLOSED: Missing API key, invalid address, unreadable CSV, unknown
+     chain/mode, and explorer transport failures return status error or
+     missing_config. Do not invent rows.
+  3. TRUNCATION HONESTY: When page or row caps stop pagination, set
+     truncated=true. Never silently drop the flag.
+  4. PRIVACY: Do not log wallet addresses or write telemetry outside the
+     returned JSON. Hosts may pass local CSV without live explorer access.
+  5. SECRETS: Read ETHERSCAN_API_KEY / BASESCAN_API_KEY via self.credential
+     only. Never echo API keys.
+  6. SCOPE: v0.1 is Ethereum mainnet explorer + CSV. Non-EVM and Base live
+     fetch are out of scope until a later version.
+env_vars:
+  ETHERSCAN_API_KEY:
+    description: "Etherscan API key for fetch_address_txs on ethereum."
+    required: false
+  BASESCAN_API_KEY:
+    description: "Reserved for Base explorer fetch in v0.2."
+    required: false
+requirements:
+  - "requests"
+presentation:
+  icon: "database"
+  color: "#7C3AED"
