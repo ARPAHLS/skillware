@@ -1,0 +1,30 @@
+{
+  "profiles": {
+    "etherscan_csv": {
+      "description": "Etherscan normal / internal / token CSV export column aliases.",
+      "hash": ["Txhash", "TxHash", "Transaction Hash", "hash", "Hash"],
+      "from": ["From", "from", "Sender"],
+      "to": ["To", "to", "Recipient"],
+      "timestamp": ["UnixTimestamp", "TimeStamp", "timestamp", "DateTime (UTC)", "DateTime"],
+      "value": [
+        "Value_IN(ETH)",
+        "Value_OUT(ETH)",
+        "Value",
+        "value",
+        "TokenValue",
+        "Amount"
+      ],
+      "value_in": ["Value_IN(ETH)", "Value_IN"],
+      "value_out": ["Value_OUT(ETH)", "Value_OUT"],
+      "token": [
+        "ContractAddress",
+        "TokenContractAddress",
+        "token",
+        "TokenSymbol",
+        "Token Name"
+      ],
+      "token_decimal": ["TokenDecimal", "tokenDecimal", "Decimals"],
+      "direction_hint": ["Direction", "direction"]
+    }
+  }
+}

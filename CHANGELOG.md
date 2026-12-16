@@ -10,6 +10,8 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **Skill (`data_engineering/evm_explorer_exporter` v0.1.0):** Paginate Etherscan-class `txlist` / `tokentx` / `internal` (or parse operator CSV via `kb/explorers/`) into canonical transaction rows with truncation flags and `provenance.report_hash` for `finance/wallet_screening` v2 — no forensic scoring ([#518](https://github.com/ARPAHLS/skillware/issues/518)).
+
 ### Changed
 
 ### Fixed

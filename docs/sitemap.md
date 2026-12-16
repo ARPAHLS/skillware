@@ -76,6 +76,7 @@ with unchanged `SkillLoader.load_skill("<category>/<skill_name>")` IDs.
 ### Data Engineering
 
 - [Data Engineering hub](skills/data_engineering/README.md)
+- [`data_engineering/evm_explorer_exporter`](skills/data_engineering/evm_explorer_exporter.md)
 - [`data_engineering/novelty_extractor`](skills/data_engineering/novelty_extractor.md)
 - [`data_engineering/semantic_web_proxy`](skills/data_engineering/semantic_web_proxy.md)
 - [`data_engineering/synthetic_generator`](skills/data_engineering/synthetic_generator.md)

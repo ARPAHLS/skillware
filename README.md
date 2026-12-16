@@ -129,7 +129,7 @@ Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library
 
 | Category | Skills | Description |
 | :--- | :---: | :--- |
-| [Data Engineering](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/data_engineering/README.md) | 5 | Datasets, generation, and ETL-style tooling |
+| [Data Engineering](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/data_engineering/README.md) | 6 | Datasets, generation, and ETL-style tooling |
 | [Compliance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
 | [DeFi](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/defi/README.md) | 4 | On-chain ops, trading, and agent wallet management |
 | [Finance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/finance/README.md) | 3 | Fintech, blockchain, payments, and financial services |
