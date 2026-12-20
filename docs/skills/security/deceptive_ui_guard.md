@@ -262,6 +262,7 @@ Commits that touched this skill bundle or its catalog page ([`security/deceptive
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
+| [`4a50d55`](https://github.com/ARPAHLS/skillware/commit/4a50d55dc305aa394f4b47a1a057e3b4046ad002) | fix(security): quote `"off"` enum in `manifest.yaml` for YAML 1.1 / Gemini adapter parity (#505) (#529) | 20 Dec 2026 | `0.2.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`05e3f04`](https://github.com/ARPAHLS/skillware/commit/05e3f04874cb8928afeea2844a8ad021667da3a0) | feat(catalog): backfill Manifest v2 taxonomy and establish tag governance policy (#440) | 19 Oct 2026 | `0.2.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`790787d`](https://github.com/ARPAHLS/skillware/commit/790787d0e72262ddfeb26f747f880012ca2b1ca6) | docs: five-provider Usage Examples guard and catalog loop backfill (#347) | 10 Sep 2026 | `0.2.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`9d1152c`](https://github.com/ARPAHLS/skillware/commit/9d1152c049c3bcfe1b7f6b825decae1b09e104a7) | feat(security): deceptive_ui_guard v2 — render diff, zone weighting, allowlists (#314) (#327) | 3 Sep 2026 | `0.2.0` | [@tusharjamunkar](https://github.com/tusharjamunkar), [@rosspeili](https://github.com/rosspeili) |

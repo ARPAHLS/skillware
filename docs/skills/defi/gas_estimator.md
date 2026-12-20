@@ -3,7 +3,7 @@
 **ID**: `defi/gas_estimator`  
 **Issuer**: [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `0.1.0` — 2 Dec 2026
+- **Version**: `0.1.0` — 4 Dec 2026
 - **Tier**: `core`
 - **Shape**: `atomic`
 - **Target**: `software`
@@ -242,5 +242,5 @@ Commits that touched this skill bundle or its catalog page ([`defi/gas_estimator
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
-| `TBD` | feat(defi): add gas_estimator v0.1 EIP-1559 fee preview (#474) | 2 Dec 2026 | `0.1.0` | [@Hendobox](https://github.com/Hendobox) |
+| [`cb3af30`](https://github.com/ARPAHLS/skillware/commit/cb3af30fca38ff953b3d82652f0b6a66bd38855c) | feat(defi): add gas_estimator v0.1 EIP-1559 fee preview (#474) (#524) | 4 Dec 2026 | `0.1.0` | [@Hendobox](https://github.com/Hendobox) |
 <!-- skill-history:end -->

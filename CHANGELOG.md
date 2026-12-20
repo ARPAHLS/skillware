@@ -10,6 +10,14 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.6.4] - 2026-12-20
+
+### Added
+
 - **Core (`SkillLoader`, `SkillContext`):** Added stateless, zero-dependency prompt-caching primitives: cross-worker canonical dict-key sorting in `_normalize_tool_parameters()` and deterministic `SkillContext(skills=...)` ordering (preserving sequence order, sorting unordered sets, deduplicating cleanly); opt-in `cache=True` / `cache_ttl` (fail-closed when `cache=False`) on `SkillLoader.to_claude_tool()`, `SkillLoader.to_tool()`, and `SkillContext.tools()` (1 breakpoint on `tools[-1]` for Claude, 1 trailing `cachePoint` for AWS Bedrock, safe no-op on other providers); single-skill `SkillLoader.to_claude_system()` and `SkillLoader.to_bedrock_system()`; progressive-disclosure-safe `SkillContext.system_blocks(..., unlocked_skills=..., cache_unlocked=...)` preserving Turn 1 Block 0 byte-identity across Claude, Bedrock, OpenAI, OpenAI Responses, DeepSeek, Ollama, and Gemini; native `sha256:` `SkillContext.prefix_fingerprint()` (zero SDK deps); offline showcase `examples/prompt_caching_demo.py`; and `cache=True` in `examples/claude_pdf_form_filler.py` ([#506](https://github.com/ARPAHLS/skillware/issues/506)).
 - **Skill (`dev_tools/issue_resolver` v0.4.0):** Add structured repository profile extraction, missing-section diagnostics, structural validation with line/byte counts and an advisory size warning, discovery metadata, and opt-in verify guidance without changing universal checklists ([#275](https://github.com/ARPAHLS/skillware/issues/275)).
 - **Core (`SkillLoader`, `SkillContext`):** Added wire-schema adapters `SkillLoader.to_openai_responses_tool()`, `SkillLoader.to_mcp_tool()`, universal `SkillLoader.to_prompt()` (`to_ollama_prompt()` kept as alias), unified `SkillLoader.to_tool(bundle, provider)` dispatcher (wiring `"ollama"` to `to_openai_tool()` for native Ollama `tools=[...]`), public `SkillLoader.tool_name()`, `SkillContext.prompt` (`ollama_prompt` kept as alias), auto-healing sanitized tool-name resolution (`SkillContext.resolve_skill_id()` wired into `prepare()`, `execute()`, `aexecute()`, and `brief()` with fail-closed collision checks and canonical `skill_id` audit logging), full-registry CI adapter contract matrix in `tests/test_loader.py`, and centralized [`docs/usage/skill_context.md`](docs/usage/skill_context.md) guide ([#505](https://github.com/ARPAHLS/skillware/issues/505)).
