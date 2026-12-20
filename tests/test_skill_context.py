@@ -662,4 +662,3 @@ def test_prompt_caching_edge_cases_gemini_strict_and_empty_blocks():
     gem_tools = ctx.tools("gemini", cache=True)
     assert len(gem_tools) == 1
     assert gem_tools[0].function_declarations[0].name == "optimization_prompt_rewriter"
-
