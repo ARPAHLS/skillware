@@ -82,3 +82,5 @@ if message.stop_reason == "tool_use":
 ```
 
 **Multi-turn loops:** After tool results, call the model again without a new user message when the model may chain further tool calls. Only append a user turn when the skill returns `needs_input` and you need disambiguation from the end user.
+
+**Multi-skill hosts:** Use [`SkillContext`](skill_context.md) with `ctx.tools("claude")` and pass `tool_use.name` directly into `ctx.execute(tool_use.name, tool_use.input)` — sanitized tool names auto-resolve. For single-skill matching, use `SkillLoader.tool_name(bundle)`.

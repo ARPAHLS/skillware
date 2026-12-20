@@ -221,7 +221,59 @@ class SkillContext:
         )
         self._bundles: Dict[str, Dict[str, Any]] = {}
         self._instances: Dict[str, Any] = {}
+        self._tool_name_to_id: Dict[str, str] = {}
+        self._tool_name_collisions: Dict[str, List[str]] = {}
         self._load_bundles()
+
+    def _register_tool_name(self, skill_id: str, bundle: Mapping[str, Any]) -> None:
+        """Record sanitized function tool name -> canonical skill_id mapping."""
+        tname = SkillLoader.tool_name(bundle)
+        if tname in self._tool_name_collisions:
+            if skill_id not in self._tool_name_collisions[tname]:
+                self._tool_name_collisions[tname].append(skill_id)
+                self.warnings.append(
+                    f"Tool name collision for {tname!r}: also matches {skill_id!r}; "
+                    "pass the full registry skill_id explicitly."
+                )
+            return
+
+        existing = self._tool_name_to_id.get(tname)
+        if existing is not None and existing != skill_id:
+            self._tool_name_collisions[tname] = [existing, skill_id]
+            del self._tool_name_to_id[tname]
+            self.warnings.append(
+                f"Tool name collision for {tname!r} between {existing!r} and {skill_id!r}; "
+                "pass the full registry skill_id explicitly."
+            )
+            return
+
+        self._tool_name_to_id[tname] = skill_id
+
+    def resolve_skill_id(self, name_or_id: str) -> str:
+        """
+        Resolve either a canonical registry ID (``'office/pdf_form_filler'``) or
+        a provider-sanitized tool name (``'office_pdf_form_filler'``) to the
+        loaded registry skill ID.
+
+        Raises ``ValueError`` when a sanitized tool name ambiguously matches
+        multiple loaded skills; falls through unchanged for unloaded IDs so
+        downstream ``SkillLoader.load_skill()`` can load or report ``FileNotFoundError``.
+        """
+        cleaned = str(name_or_id or "").strip()
+        if not cleaned:
+            return cleaned
+        if cleaned in self._bundles:
+            return cleaned
+        if cleaned in self._tool_name_collisions:
+            candidates = ", ".join(repr(c) for c in self._tool_name_collisions[cleaned])
+            raise ValueError(
+                f"Ambiguous tool name {cleaned!r} matches multiple loaded skills "
+                f"({candidates}); pass the full registry skill_id explicitly."
+            )
+        mapped = self._tool_name_to_id.get(cleaned)
+        if mapped is not None:
+            return mapped
+        return cleaned
 
     def _matches_taxonomy_filters(self, manifest: Mapping[str, Any]) -> bool:
         if self.allowed_shapes is not None:
@@ -265,21 +317,23 @@ class SkillContext:
                 if not self._matches_taxonomy_filters(manifest):
                     continue
                 self._bundles[skill_id] = bundle
+                self._register_tool_name(skill_id, bundle)
             except Exception as exc:
                 self.warnings.append(f"Skipped {skill_id!r}: {exc}")
 
         self.skill_ids = [sid for sid in self.skill_ids if sid in self._bundles]
 
     def brief(self, skill_id: str) -> str:
-        bundle = self._bundles.get(skill_id)
+        resolved_id = self.resolve_skill_id(skill_id)
+        bundle = self._bundles.get(resolved_id)
         if bundle is None:
             bundle = SkillLoader.load_skill(
-                skill_id,
+                resolved_id,
                 check_requirements=self._check_requirements,
                 execute_module=False,
             )
-        tier = self._tier_by_id.get(skill_id, "unknown")
-        return _brief_line(skill_id, bundle, tier)
+        tier = self._tier_by_id.get(resolved_id, "unknown")
+        return _brief_line(resolved_id, bundle, tier)
 
     def _system_append(self) -> str:
         if self.mode == "tools_only":
@@ -306,50 +360,45 @@ class SkillContext:
             return append.strip()
         return system.rstrip() + "\n\n" + append
 
-    def tools(self, provider: str) -> List[Any]:
-        provider_key = provider.strip().lower()
-        tools: List[Any] = []
-        for skill_id in self.skill_ids:
-            bundle = self._bundles[skill_id]
-            if provider_key == "gemini":
-                tools.append(SkillLoader.to_gemini_tool(bundle))
-            elif provider_key == "claude":
-                tools.append(SkillLoader.to_claude_tool(bundle))
-            elif provider_key == "openai":
-                tools.append(SkillLoader.to_openai_tool(bundle))
-            elif provider_key == "deepseek":
-                tools.append(SkillLoader.to_deepseek_tool(bundle))
-            elif provider_key == "bedrock":
-                tools.append(SkillLoader.to_bedrock_tool(bundle))
-            else:
-                raise ValueError(
-                    f"Unknown provider {provider!r}; choose gemini, claude, openai, deepseek, or bedrock"
-                )
-        return tools
+    def tools(self, provider: str, **kwargs: Any) -> List[Any]:
+        SkillLoader._normalize_tool_provider(provider)
+        return [
+            SkillLoader.to_tool(self._bundles[skill_id], provider, **kwargs)
+            for skill_id in self.skill_ids
+        ]
 
     @property
-    def ollama_prompt(self) -> str:
-        parts = [
-            SkillLoader.to_ollama_prompt(self._bundles[sid]) for sid in self.skill_ids
-        ]
+    def prompt(self) -> str:
+        """
+        Universal text/JSON tool-calling system prompt for custom, local, or
+        legacy models without native tool-calling API support.
+        """
+        parts = [SkillLoader.to_prompt(self._bundles[sid]) for sid in self.skill_ids]
         if self.mode == "tools_only":
             return "\n".join(parts)
         return self._system_append() + "\n" + "\n".join(parts)
 
+    @property
+    def ollama_prompt(self) -> str:
+        """Backward-compatible alias for ``prompt``."""
+        return self.prompt
+
     def prepare(self, skill_id: str) -> PreparedSkill:
+        resolved_id = self.resolve_skill_id(skill_id)
         if (
-            skill_id not in self._bundles
-            or self._bundles[skill_id].get("class") is None
+            resolved_id not in self._bundles
+            or self._bundles[resolved_id].get("class") is None
         ):
             bundle = SkillLoader.load_skill(
-                skill_id,
+                resolved_id,
                 check_requirements=self._check_requirements,
                 execute_module=True,
             )
-            self._bundles[skill_id] = bundle
-            if skill_id not in self.skill_ids:
-                self.skill_ids.append(skill_id)
-        bundle = self._bundles[skill_id]
+            self._bundles[resolved_id] = bundle
+            self._register_tool_name(resolved_id, bundle)
+            if resolved_id not in self.skill_ids:
+                self.skill_ids.append(resolved_id)
+        bundle = self._bundles[resolved_id]
         manifest = bundle.get("manifest") or {}
 
         target = manifest.get("target") or ["software"]
@@ -360,7 +409,7 @@ class SkillContext:
         )
         if has_physical and not self.allow_hardware_execution:
             warnings.warn(
-                f"Skill '{skill_id}' has physical execution target {target!r}. "
+                f"Skill '{resolved_id}' has physical execution target {target!r}. "
                 "Executing in autonomous mode without human operator confirmation may cause physical "
                 "or biological side effects. Set allow_hardware_execution=True to acknowledge.",
                 SkillwareHardwareSafetyWarning,
@@ -368,7 +417,7 @@ class SkillContext:
             )
 
         return PreparedSkill(
-            skill_id=skill_id,
+            skill_id=resolved_id,
             directive=str(bundle.get("instructions") or ""),
             manifest=manifest,
             bundle=bundle,
@@ -404,20 +453,25 @@ class SkillContext:
         audit_meta: Optional[Mapping[str, Any]] = None,
     ) -> Any:
         if self._audit is None:
-            prep = self.prepare(skill_id)
+            resolved_id = self.resolve_skill_id(skill_id)
+            prep = self.prepare(resolved_id)
             instance = self._get_instance(prep)
             instance.validate_params(dict(params))
             return instance.execute(dict(params))
 
         t0 = time.perf_counter()
+        audit_skill_id = skill_id
         try:
-            prep = self.prepare(skill_id)
+            resolved_id = self.resolve_skill_id(skill_id)
+            audit_skill_id = resolved_id
+            prep = self.prepare(resolved_id)
+            audit_skill_id = prep.skill_id
             instance = self._get_instance(prep)
             instance.validate_params(dict(params))
             result = instance.execute(dict(params))
         except BaseException as exc:
             self._audit.emit(
-                skill_id=skill_id,
+                skill_id=audit_skill_id,
                 params=params,
                 status="error",
                 duration_ms=(time.perf_counter() - t0) * 1000.0,
@@ -457,8 +511,12 @@ class SkillContext:
         Execute a registered skill asynchronously without blocking the event loop.
         """
         t0 = time.perf_counter() if self._audit is not None else 0.0
+        audit_skill_id = skill_id
         try:
-            prep = self.prepare(skill_id)
+            resolved_id = self.resolve_skill_id(skill_id)
+            audit_skill_id = resolved_id
+            prep = self.prepare(resolved_id)
+            audit_skill_id = prep.skill_id
             instance = self._get_instance(prep)
             instance.validate_params(dict(params))
 
@@ -480,7 +538,7 @@ class SkillContext:
         except BaseException as exc:
             if self._audit is not None:
                 self._audit.emit(
-                    skill_id=skill_id,
+                    skill_id=audit_skill_id,
                     params=params,
                     status="error",
                     duration_ms=(time.perf_counter() - t0) * 1000.0,

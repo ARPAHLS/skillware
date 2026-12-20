@@ -2,7 +2,7 @@
 
 Every integration follows the same execution pattern. **Skillware** loads the bundle and adapts it to your runtime's tool format; **your host app** calls `execute()` and passes JSON back to the model. The diagram below is the loop you implement in code — for bundle contents, see the [Introduction](../introduction.md). Vocabulary: [glossary](../glossary.md).
 
-**Multiple skills:** use [`SkillContext`](skill_chaining.md#skillcontext--discovery-filters) for registry brief + tools, or [skill chaining](skill_chaining.md) for deterministic middleware chains. Single-skill loops below are unchanged.
+**Multiple skills:** use [`SkillContext`](skill_context.md) for registry discovery, wire-schema tool generation, and auto-healing dispatch, or [skill chaining](skill_chaining.md) for deterministic middleware chains. Single-skill loops below are unchanged.
 
 ```mermaid
 flowchart LR
@@ -60,34 +60,34 @@ Repeat until the model stops with natural-language text (not `tool_use` / functi
 
 ## Multi-skill sessions (SkillContext)
 
-For the choice between full Directives, brief registry lines, and host-managed progressive loading, see [Choose host context (Directive vs brief)](skill_chaining.md#choose-host-context-directive-vs-brief). `SkillContext.execute()` validates skill parameters; `prepare()` returns the Directive to the host but does not inject it into the model context.
+For the full `SkillContext` reference (discovery filters, taxonomy gates, progressive disclosure, auto-healing tool-name dispatch, async concurrency, secret providers, and audit hooks), see [skill_context.md](skill_context.md). For the choice between full Directives, brief registry lines, and deterministic chains, see [Choose host context (Directive vs brief)](skill_chaining.md#choose-host-context-directive-vs-brief). `SkillContext.execute()` validates skill parameters; `prepare()` returns the Directive to the host but does not inject it into the model context.
 
 For agents that expose **many tools** from the registry, replace steps 1–4 with `SkillContext`:
 
 ```python
 from skillware import SkillContext
 
-ctx = SkillContext()  # or categories=, skills=, roots= — see skill_chaining.md
+ctx = SkillContext()  # or categories=, skills=, roots= — see skill_context.md
 system = ctx.merge_system(host_system_prompt)
-tools = ctx.tools("gemini")  # or claude | openai | deepseek | bedrock
+tools = ctx.tools("gemini")  # gemini | claude | openai | openai_responses | deepseek | bedrock | ollama | mcp
 
 # Send system + tools + user message to the model ...
-# On tool_call:
+# On tool_call (pass the sanitized tool_call.name directly — auto-resolved):
 
-result = ctx.execute(skill_id, arguments)  # auto-prepares and validates parameters
+result = ctx.execute(tool_call.name, arguments)  # auto-resolves, prepares, and validates parameters
 # Return result JSON to the model; loop continues
 ```
 
 | Single-skill loop | Multi-skill (`SkillContext`) |
 | :--- | :--- |
 | `SkillLoader.load_skill(id)` | `SkillContext(...)` discovers many IDs |
-| `to_*_tool(bundle)` once | `ctx.tools(provider)` — list of tools |
+| `to_*_tool(bundle)` / `to_tool(bundle, provider)` | `ctx.tools(provider)` — list of tools |
 | `bundle["instructions"]` in system | `ctx.merge_system()` — brief, directives, or empty (`tools_only`) |
 | New instance per call (typical) | Reused instances on one `ctx` |
 
-**Progressive disclosure:** call `ctx.prepare(skill_id)` when the model selects a tool if you need the full Directive in context before filling parameters. See [Skill chaining — progressive disclosure](skill_chaining.md#skillcontext--progressive-disclosure-model-picks-tools).
+**Progressive disclosure:** call `ctx.prepare(tool_name_or_id)` when the model selects a tool if you need the full Directive in context before filling parameters. See [SkillContext reference](skill_context.md#context-modes--progressive-disclosure).
 
-**Ollama prompt mode:** use `ctx.ollama_prompt` instead of per-skill `to_ollama_prompt()` when wiring multiple skills ([ollama.md](ollama.md)).
+**Prompt-mode fallback:** use `ctx.prompt` (alias: `ctx.ollama_prompt`) for models without native tool calling; for native Ollama `tools=[...]`, use `ctx.tools("ollama")` ([ollama.md](ollama.md)).
 
 **Deterministic middleware** (firewall → rewriter, scan → token gate): use a [manual Python chain](skill_chaining.md#host-decides-the-chain-manual-tier-1) or a [named YAML chain](skill_chaining.md#named-chains--predefined-yaml-pipelines-tier-2) — the model does not pick step order in those tiers.
 
@@ -148,16 +148,22 @@ result = await ctx.aexecute(skill_id, arguments, timeout=30.0)
 
 ## Tool name matching
 
+When using **`SkillContext`**, pass the model's returned `tool_call.name` directly into `ctx.execute(tool_call.name, args)`, `ctx.aexecute(...)`, `ctx.prepare(...)`, or `ctx.brief(...)` — `SkillContext.resolve_skill_id()` auto-resolves sanitized names to canonical registry IDs.
+
+For manual single-skill loops, use public `SkillLoader.tool_name(bundle)` (returns e.g. `compliance_tos_evaluator`):
+
 | Adapter | Match tool calls using |
 | :--- | :--- |
-| Gemini | `SkillLoader._sanitize_gemini_tool_name(bundle["manifest"]["name"])` (e.g. `compliance_tos_evaluator`) |
-| Claude | `to_claude_tool(bundle)["name"]` (sanitized, e.g. `compliance_tos_evaluator`) |
-| OpenAI | `to_openai_tool(bundle)["function"]["name"]` (sanitized, e.g. `compliance_tos_evaluator`) |
-| DeepSeek | `to_deepseek_tool(bundle)["function"]["name"]` (same sanitization rules) |
-| Bedrock Converse | `to_bedrock_tool(bundle)["toolSpec"]["name"]` (same sanitization rules) |
-| Ollama (prompt) | `"tool"` field in the JSON block the model emits (same as `manifest["name"]` when the manifest uses the full registry ID) |
+| Gemini | `SkillLoader.tool_name(bundle)` or `tool.function_declarations[0].name` |
+| Claude | `SkillLoader.tool_name(bundle)` or `to_claude_tool(bundle)["name"]` |
+| OpenAI / Ollama (native) | `SkillLoader.tool_name(bundle)` or `to_openai_tool(bundle)["function"]["name"]` |
+| OpenAI Responses API | `SkillLoader.tool_name(bundle)` or `to_openai_responses_tool(bundle)["name"]` |
+| DeepSeek | `SkillLoader.tool_name(bundle)` or `to_deepseek_tool(bundle)["function"]["name"]` |
+| Bedrock Converse | `SkillLoader.tool_name(bundle)` or `to_bedrock_tool(bundle)["toolSpec"]["name"]` |
+| MCP | `SkillLoader.tool_name(bundle)` or `to_mcp_tool(bundle)["name"]` |
+| Prompt mode (`to_prompt()`) | `"tool"` field in the JSON block the model emits (canonical `manifest["name"]` or sanitized name with `SkillContext`) |
 
-**Registry manifest names:** Every bundled skill uses `manifest["name"]` = `category/skill_name` (for example `office/pdf_form_filler`, `defi/evm_tx_handler`). Match tool calls with sanitized adapter names on Gemini, Claude, OpenAI, DeepSeek, and Bedrock Converse (`office_pdf_form_filler`, `optimization_prompt_rewriter`), or compare against `SkillLoader.to_*_tool(bundle)` output rather than hardcoding. Do not hardcode legacy short names in examples. `SkillLoader.load_skill()` warns when `name` diverges from the folder path for registry-layout skills; use `bundle.get("registry_id")` for the path-derived ID when present.
+**Registry manifest names:** Every bundled skill uses `manifest["name"]` = `category/skill_name` (for example `office/pdf_form_filler`, `defi/evm_tx_handler`). Match tool calls with `SkillLoader.tool_name(bundle)` or pass sanitized names directly into `SkillContext.execute()`. Do not hardcode legacy short names in examples. `SkillLoader.load_skill()` warns when `name` diverges from the folder path for registry-layout skills; use `bundle.get("registry_id")` for the path-derived ID when present.
 
 ## Minimal execute (no LLM)
 

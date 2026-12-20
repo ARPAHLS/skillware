@@ -55,7 +55,7 @@ Parameters come directly from the skill manifest JSON Schema.
 
 DeepSeek applies the same function-name rules as other OpenAI-compatible tool APIs. Manifest IDs with slashes are normalized (for example `compliance/tos_evaluator` becomes `compliance_tos_evaluator`).
 
-Match `tool_call.function.name` to `tool["function"]["name"]` from `to_deepseek_tool()`, not the raw manifest `name` string.
+Match `tool_call.function.name` to `SkillLoader.tool_name(bundle)` (or `tool["function"]["name"]`), not the raw manifest `name` string. In multi-skill loops with [`SkillContext`](skill_context.md), pass `tool_call.function.name` directly into `ctx.execute(tool_call.function.name, args)`.
 
 ### 3. System message (Directive)
 
@@ -139,6 +139,7 @@ print(response.choices[0].message.content)
 
 ## Related documents
 
+- [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)
 - [API keys for skills](api_keys.md)
 - [Usage: OpenAI](openai.md) (separate adapter for ChatGPT)
 - [Usage: Gemini](gemini.md)

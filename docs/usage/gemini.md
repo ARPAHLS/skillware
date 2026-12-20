@@ -81,7 +81,7 @@ The `google-genai` SDK returns model parts that can include `function_call` requ
 In a manual Skillware loop, execute the matching local skill with `skill.execute(dict(part.function_call.args))`, then send a `function_response` back to Gemini so the model can produce the final answer.
 If you use an automatic-calling helper in your own app, keep the same boundary: Skillware executes locally, and the tool result is returned to the model before you show a final response.
 
-**Canonical Dispatch**: When matching the requested `function_call.name` against your skill in a multi-tool agent loop, always match against the sanitized name (e.g. `SkillLoader._sanitize_gemini_tool_name(bundle["manifest"]["name"])` or the adapter-derived `tool.function_declarations[0].name`), not the raw registry ID with slashes.
+**Canonical Dispatch**: When matching the requested `function_call.name` against your skill in a single-skill loop, compare against `SkillLoader.tool_name(bundle)` (or `tool.function_declarations[0].name`). In multi-skill loops using [`SkillContext`](skill_context.md), pass `part.function_call.name` straight into `ctx.execute(part.function_call.name, args)` — `SkillContext` auto-resolves sanitized names to canonical registry IDs.
 
 ## 🛠️ Advanced: Manual Execution Loop
 
@@ -145,6 +145,7 @@ response = client.models.generate_content(
 
 ## Related documents
 
+- [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)
 - [Gmail Handler](../skills/office/gmail_handler.md) — dedicated agent mailbox; interactive minimal loop: [`examples/gemini_gmail_minimal.py`](../../examples/gemini_gmail_minimal.py) (README quick start)
 - [Vertex AI (Gemini)](vertex.md) (same `to_gemini_tool()` adapter)
 - [Enterprise cloud overview](enterprise_cloud.md)

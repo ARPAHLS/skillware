@@ -1,6 +1,6 @@
 # Dispatch Audit Trail & Telemetry (`SkillContext`)
 
-`SkillContext` provides an optional, zero-lock-in **dispatch audit & telemetry hook** (`on_dispatch` and `audit_log_path`) that records every skill execution at the framework boundary—without relying on the LLM to call an audit skill.
+`SkillContext` provides an optional, zero-lock-in **dispatch audit & telemetry hook** (`on_dispatch` and `audit_log_path`) that records every skill execution at the framework boundary—without relying on the LLM to call an audit skill. See [SkillContext reference](skill_context.md) for discovery, wire-schema adapters, and auto-healing tool-name dispatch.
 
 When neither `on_dispatch` nor `audit_log_path` is set, `SkillContext.execute()` and `aexecute()` incur **zero extra I/O, hashing, or redaction overhead**.
 

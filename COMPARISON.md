@@ -136,7 +136,7 @@ The [Model Context Protocol](https://github.com/modelcontextprotocol) (MCP) is a
 #### Key Distinctions:
 *   **In-Process vs. Multi-Process**: MCP is fundamentally a transport protocol. Running MCP requires spawning and managing background server processes, serializing payloads over stdio or HTTP, and monitoring connection health. Skillware is **in-process Python**: skills load via `SkillLoader` as standard Python classes, executing with zero network overhead, zero serialization delay, and direct shared-memory data handling.
 *   **Security Perimeter**: MCP servers are separate processes that must be individually authenticated and permissioned. Skillware bundles execute within the application's runtime boundary under Python's execution controls and Skillware's isolated secret provider.
-*   **Complementary Positioning**: MCP and Skillware are not mutually exclusive. Skillware can be exposed *through* an MCP server (enabling external hosts to access Skillware capabilities over JSON-RPC), while MCP tools can be wrapped into Skillware bundles.
+*   **Complementary Positioning**: MCP and Skillware are not mutually exclusive. Any Skillware bundle can be exported directly as a zero-dependency MCP `Tool` definition via `SkillLoader.to_mcp_tool(bundle)` or `ctx.tools("mcp")` (enabling external MCP servers to expose Skillware capabilities over JSON-RPC), while external MCP tools can be wrapped into Skillware bundles. See [SkillContext reference](docs/usage/skill_context.md).
 
 ---
 

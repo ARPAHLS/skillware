@@ -147,6 +147,11 @@ def test_context_all_providers_match_loader():
     bundle = SkillLoader.load_skill(REWRITER, execute_module=False)
     assert ctx.tools("claude")[0] == SkillLoader.to_claude_tool(bundle)
     assert ctx.tools("openai")[0] == SkillLoader.to_openai_tool(bundle)
+    assert ctx.tools("ollama")[0] == SkillLoader.to_openai_tool(bundle)
+    assert ctx.tools("openai_responses")[0] == SkillLoader.to_openai_responses_tool(
+        bundle
+    )
+    assert ctx.tools("mcp")[0] == SkillLoader.to_mcp_tool(bundle)
     assert ctx.tools("deepseek")[0] == SkillLoader.to_deepseek_tool(bundle)
     assert ctx.tools("bedrock")[0] == SkillLoader.to_bedrock_tool(bundle)
     pytest.importorskip("google.genai")
@@ -154,9 +159,38 @@ def test_context_all_providers_match_loader():
     assert len(ctx.tools("gemini")) == 1
 
 
+def test_context_sanitized_tool_name_dispatch_round_trip():
+    """Tool names emitted by every provider dispatch directly into ctx.execute()."""
+    ctx = SkillContext(skills=[FIREWALL, REWRITER], mode="brief")
+    openai_tools = ctx.tools("openai")
+    responses_tools = ctx.tools("openai_responses")
+    mcp_tools = ctx.tools("mcp")
+    ollama_tools = ctx.tools("ollama")
+
+    assert openai_tools == ollama_tools
+    emitted_names = {
+        openai_tools[0]["function"]["name"],
+        responses_tools[0]["name"],
+        mcp_tools[0]["name"],
+    }
+    assert emitted_names == {"security_prompt_injection_firewall"}
+
+    fw = ctx.execute(
+        openai_tools[0]["function"]["name"],
+        {"source_text": "Summarize Q3 earnings.", "input_mode": "plain"},
+    )
+    assert fw.get("is_safe") is True
+    rw = ctx.execute(
+        responses_tools[1]["name"],
+        {"raw_text": fw["sanitized_text"], "compression_aggression": "low"},
+    )
+    assert "compressed_text" in rw
+
+
 def test_context_ollama_prompt_contains_tool():
     ctx = SkillContext(skill=REWRITER)
-    prompt = ctx.ollama_prompt
+    assert ctx.prompt == ctx.ollama_prompt
+    prompt = ctx.prompt
     assert REWRITER in prompt or "prompt_rewriter" in prompt
 
 
