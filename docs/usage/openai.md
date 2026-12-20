@@ -1,6 +1,9 @@
 # Integration Guide: OpenAI (ChatGPT)
 
-Skillware supports OpenAI Chat Completions tool calling via `SkillLoader.to_openai_tool()`. Use the official `openai` Python SDK.
+Skillware supports both OpenAI wire formats via the official `openai` Python SDK:
+
+- **Chat Completions API (`client.chat.completions.create`):** `SkillLoader.to_openai_tool(bundle)` / `ctx.tools("openai")`
+- **Responses API (`client.responses.create`):** `SkillLoader.to_openai_responses_tool(bundle)` / `ctx.tools("openai_responses")` (flat `{"type": "function", "name", "description", "parameters"}` schema; optional `strict=True`)
 
 For agent credentials, set `OPENAI_API_KEY` (see [API keys for skills](api_keys.md) for local and CI setup). Skills that call external APIs during `execute()` may require additional variables documented on each skill page.
 
@@ -59,16 +62,27 @@ client = OpenAI(
 
 No type-case conversion is required (unlike Gemini).
 
+For the **Responses API**, `to_openai_responses_tool()` emits the flat shape:
+
+```json
+{
+  "type": "function",
+  "name": "...",
+  "description": "...",
+  "parameters": { }
+}
+```
+
 ### 2. Function name sanitization
 
-OpenAI function names must match `[a-zA-Z0-9_-]` and are limited to 64 characters. Manifest IDs with slashes are normalized automatically:
+OpenAI function names must match `[a-zA-Z0-9_-]` and are limited to 64 characters. Manifest IDs with slashes are normalized automatically (public helper: `SkillLoader.tool_name(bundle)`):
 
 | Manifest `name` | OpenAI `function.name` |
 | :--- | :--- |
 | `compliance/tos_evaluator` | `compliance_tos_evaluator` |
 | `finance/wallet_screening` | `finance_wallet_screening` |
 
-In your tool loop, compare `tool_call.function.name` to `tool["function"]["name"]` from `to_openai_tool()`, not necessarily the raw manifest string.
+In single-skill loops, compare `tool_call.function.name` to `SkillLoader.tool_name(bundle)`. In multi-skill loops with [`SkillContext`](skill_context.md), pass `tool_call.function.name` (or Responses API `item.name`) straight into `ctx.execute(name, args)` — `SkillContext` auto-resolves sanitized names.
 
 ### 3. System message (Directive)
 
@@ -149,6 +163,7 @@ print(response.choices[0].message.content)
 
 ## Related documents
 
+- [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)
 - [Azure OpenAI](azure_openai.md) (same `to_openai_tool()` adapter)
 - [OpenAI-compatible model hosts](openai_compatible.md)
 - [API keys for skills](api_keys.md)

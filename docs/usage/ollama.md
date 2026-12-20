@@ -1,23 +1,58 @@
 # Using Ollama with Skillware
 
-Skillware natively supports [Ollama](https://ollama.com/), enabling you to run open-source models completely locally while seamlessly utilizing skills. Ollama's tool-calling format is directly compatible with Skillware's manifest structure.
+Skillware supports [Ollama](https://ollama.com/) in two modes:
+
+1. **Native tool calling (recommended for modern models):** Ollama's `ollama.chat(..., tools=[...])` accepts the OpenAI Chat Completions tool schema directly. Use `ctx.tools("ollama")` or `SkillLoader.to_tool(bundle, "ollama")` (wired to `SkillLoader.to_openai_tool()`).
+2. **Universal prompt mode (fallback for models without native tool calling):** Use `SkillLoader.to_prompt(bundle)` / `ctx.prompt` (backward-compatible aliases: `to_ollama_prompt()` / `ctx.ollama_prompt`) for older checkpoints, raw `llama.cpp`, or non-tool-calling local models.
 
 ## Prerequisites
 
-1.  **Install Ollama:** Follow the instructions at [ollama.com](https://ollama.com/) to install Ollama on your machine.
-2.  **Pull a Model:** Use a model that follows instructions reliably in prompt mode (JSON tool blocks). Examples: `gemma3`, `qwen3.5`, or `llama3.1`.
-    ```bash
-    ollama pull gemma3
-    ollama run gemma3
-    ```
-3.  **Install Python Client:** Install the official Ollama Python package.
-    ```bash
-    pip install ollama
-    ```
+1. **Install Ollama:** Follow the instructions at [ollama.com](https://ollama.com/) to install Ollama on your machine.
+2. **Pull a Model:** Use a tool-capable local model such as `qwen3.5`, `llama3.1`, or `gemma3`.
+   ```bash
+   ollama pull qwen3.5
+   ```
+3. **Install Python Client:**
+   ```bash
+   pip install ollama
+   ```
 
-## Example Usage
+## Native tool calling (recommended)
 
-Here is a simple example demonstrating how to load a skill and execute it using a local model running via Ollama.
+Modern Ollama models support structured `tools=[...]` directly via `ctx.tools("ollama")` (or `SkillLoader.to_openai_tool(bundle)` for a single skill). Pass `tool_call.function.name` straight into `ctx.execute()` — `SkillContext` auto-resolves sanitized tool names:
+
+```python
+import json
+import ollama
+from skillware import SkillContext
+from skillware.core.env import load_env_file
+
+load_env_file()
+
+ctx = SkillContext(
+    skills=["finance/wallet_screening", "optimization/prompt_rewriter"],
+    mode="brief",
+)
+messages = [
+    {"role": "system", "content": ctx.merge_system("You are a local security assistant.")},
+    {"role": "user", "content": "Screen wallet 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045."},
+]
+
+response = ollama.chat(
+    model="qwen3.5",
+    messages=messages,
+    tools=ctx.tools("ollama"),
+)
+
+for call in response.message.tool_calls or []:
+    result = ctx.execute(call.function.name, dict(call.function.arguments))
+    messages.append(response.message)
+    messages.append({"role": "tool", "content": json.dumps(result)})
+```
+
+## Prompt-mode fallback (models without native tool calling)
+
+For models or local servers without structured `tools=[...]` support, use `SkillLoader.to_prompt(bundle)` (alias: `to_ollama_prompt()`).
 
 ````python
 import json
@@ -26,22 +61,16 @@ import ollama
 from skillware.core.loader import SkillLoader
 from skillware.core.env import load_env_file
 
-# Load Env for API Keys if any needed by skills
 load_env_file()
 
-# 1. Load the Skill dynamically
 SKILL_PATH = "finance/wallet_screening"
 skill_bundle = SkillLoader.load_skill(SKILL_PATH)
 wallet_skill = skill_bundle["class"]()
-# Or: WalletScreeningSkill = getattr(skill_bundle["module"], "WalletScreeningSkill"); wallet_skill = WalletScreeningSkill()
 
-print(f"Loaded Skill: {skill_bundle['manifest']['name']}")
+tool_description = SkillLoader.to_prompt(skill_bundle)
 
-# 2. Build the System Prompt with Tool Rules
-tool_description = SkillLoader.to_ollama_prompt(skill_bundle)
-
-system_prompt = f"""You are an intelligent agent equipped with specialized capabilities.
-To use a skill, you MUST output a JSON code block in the EXACT following format:
+system_prompt = f"""You have access to specialized tools.
+To use a tool, output a JSON code block in this format:
 ```json
 {{
   "tool": "the_tool_name",
@@ -59,66 +88,38 @@ Instructions: {skill_bundle.get('instructions', '')}
 
 messages = [
     {"role": "system", "content": system_prompt},
-    {"role": "user", "content": "Please screen this ethereum wallet: 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"}
+    {"role": "user", "content": "Please screen this ethereum wallet: 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"},
 ]
 
-# 3. Call the Ollama Model
 model_name = "gemma3"
-print(f"🤖 Calling Ollama model: {model_name}...")
-response = ollama.chat(
-    model=model_name,
-    messages=messages
-)
-
+response = ollama.chat(model=model_name, messages=messages)
 message_content = response.get("message", {}).get("content", "")
-print(f"\n[Model Output]:\n{message_content}")
 
-# 4. Handle Text-based Tool Calls
 tool_match = re.search(r"```json\s*({.*?})\s*```", message_content, re.DOTALL)
 if tool_match:
     tool_call = json.loads(tool_match.group(1))
     fn_name = tool_call.get("tool")
     fn_args = tool_call.get("arguments", {})
 
-    if fn_name == skill_bundle["manifest"]["name"]:
-        print(f"⚙️ Executing skill '{fn_name}' locally...")
+    if fn_name in {skill_bundle["manifest"]["name"], SkillLoader.tool_name(skill_bundle)}:
         api_result = wallet_skill.execute(fn_args)
-
-        # Give result back to model
         messages.append({"role": "assistant", "content": message_content})
         messages.append({
             "role": "user",
-            "content": f"SYSTEM RESPONSE (Result from {fn_name}):\n```json\n{json.dumps(api_result)}\n```\nPlease continue."
+            "content": f"SYSTEM RESPONSE (Result from {fn_name}):\n```json\n{json.dumps(api_result)}\n```\nPlease continue.",
         })
-
-        print("\n🤖 Sending tool results back to Agent...")
         final_resp = ollama.chat(model=model_name, messages=messages)
-        print("\n💬 Final Answer:")
         print(final_resp.get("message", {}).get("content", ""))
 ````
 
 ## Multiple skills (SkillContext)
 
-For more than one tool, use [`SkillContext`](skill_chaining.md) instead of concatenating per-skill prompts by hand:
+For more than one tool, use [`SkillContext`](skill_context.md):
 
-```python
-from skillware import SkillContext
+| Mode | Single skill | Multi-skill (`SkillContext`) |
+| :--- | :--- | :--- |
+| **Native tools** | `SkillLoader.to_tool(bundle, "ollama")` / `to_openai_tool(bundle)` | `ctx.tools("ollama")` |
+| **Prompt fallback** | `SkillLoader.to_prompt(bundle)` (alias: `to_ollama_prompt()`) | `ctx.prompt` (alias: `ctx.ollama_prompt`) |
+| **Dispatch** | `skill.execute(args)` | `ctx.execute(tool_name_or_id, args)` |
 
-ctx = SkillContext(
-    skills=[
-        "finance/wallet_screening",
-        "optimization/prompt_rewriter",
-    ],
-    mode="brief",  # one-line registry summary in system; full Directive on prepare/execute
-)
-system_prompt = header + ctx.ollama_prompt  # brief block + JSON tool blocks per skill
-
-# On JSON tool match: ctx.execute(skill_id, arguments)  — see examples/ollama_skills_test.py
-```
-
-| Single skill | Multi-skill |
-| :--- | :--- |
-| `SkillLoader.load_skill(id)` + `to_ollama_prompt(bundle)` | `SkillContext(...)` + `ctx.ollama_prompt` |
-| `skill.execute(args)` | `ctx.execute(skill_id, args)` |
-
-Modes (`brief`, `tools_only`, `directives`) and chains are documented in [Skill chaining](skill_chaining.md). Runnable reference: [`examples/ollama_skills_test.py`](../../examples/ollama_skills_test.py).
+See [SkillContext reference](skill_context.md) and [Skill chaining](skill_chaining.md). Runnable prompt-mode reference: [`examples/ollama_skills_test.py`](../../examples/ollama_skills_test.py).

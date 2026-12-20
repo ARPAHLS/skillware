@@ -13,20 +13,9 @@ import os
 
 from skillware import SkillContext
 from skillware.core.env import load_env_file
-from skillware.core.loader import SkillLoader
 
 FIREWALL = "security/prompt_injection_firewall"
 TOKEN_LIMITER = "monitoring/token_limiter"
-
-
-def _gemini_tool_index(ctx: SkillContext) -> dict[str, str]:
-    """Map sanitized Gemini function names to registry skill IDs."""
-    index: dict[str, str] = {}
-    for skill_id in ctx.skill_ids:
-        prep = ctx.prepare(skill_id)
-        gemini_name = SkillLoader._sanitize_gemini_tool_name(prep.manifest["name"])
-        index[gemini_name] = skill_id
-    return index
 
 
 def run_offline_phase() -> SkillContext:
@@ -37,8 +26,9 @@ def run_offline_phase() -> SkillContext:
     print(f"  merge_system length: {len(system)} chars")
     print(f"  openai tool count: {len(ctx.tools('openai'))}")
 
+    # Pass a provider-sanitized tool name directly; SkillContext auto-resolves it.
     fw = ctx.execute(
-        FIREWALL,
+        "security_prompt_injection_firewall",
         {
             "source_text": "Summarize Q3 earnings highlights for the board.",
             "input_mode": "plain",
@@ -73,7 +63,6 @@ def run_gemini_phase(ctx: SkillContext) -> None:
         "about token budget; use security/prompt_injection_firewall only for "
         "untrusted user text."
     )
-    tool_index = _gemini_tool_index(ctx)
     model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
     user_query = (
         "For task_id skill_context_demo, call the token budget tool with "
@@ -110,12 +99,12 @@ def run_gemini_phase(ctx: SkillContext) -> None:
     print(f"Gemini requested tool: {fn_name}")
     print(f"Input: {fn_args}")
 
-    skill_id = tool_index.get(fn_name)
-    if not skill_id:
-        print(f"Unknown tool name {fn_name!r}; known: {sorted(tool_index)}")
+    # Pass Gemini's sanitized function_call.name directly into ctx.execute().
+    try:
+        result = ctx.execute(fn_name, fn_args)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Could not dispatch tool {fn_name!r}: {exc}")
         return
-
-    result = ctx.execute(skill_id, fn_args)
     print(json.dumps(result, indent=2))
 
 

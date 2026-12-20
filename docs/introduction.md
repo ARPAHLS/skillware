@@ -101,18 +101,20 @@ For provenance tiers, credentials, and operator tooling, see [Skill trust model]
 
 ### Step 2: Adaptation (Interface)
 
-Every model expects a different tool-schema shape. The **Interface** layer transmutes Contract into host formats:
+Every model expects a different tool-schema shape. The **Interface** layer transmutes Contract into host wire formats (or dispatches them uniformly via `SkillLoader.to_tool(skill, provider)`):
 
 - `SkillLoader.to_gemini_tool(skill)` — Gemini `FunctionDeclaration`
 - `SkillLoader.to_claude_tool(skill)` — Claude tools + JSON Schema
-- `SkillLoader.to_openai_tool(skill)` — OpenAI Chat Completions tools
+- `SkillLoader.to_openai_tool(skill)` — OpenAI Chat Completions, OpenAI-compatible hosts, and native Ollama tools
+- `SkillLoader.to_openai_responses_tool(skill)` — OpenAI Responses API flat function tools
 - `SkillLoader.to_deepseek_tool(skill)` — DeepSeek-compatible tools
 - `SkillLoader.to_bedrock_tool(skill)` — AWS Bedrock Converse `toolSpec`
-- `SkillLoader.to_ollama_prompt(skill)` — textual tool block for Ollama loops
+- `SkillLoader.to_mcp_tool(skill)` — Model Context Protocol (MCP) `Tool` dict
+- `SkillLoader.to_prompt(skill)` (alias: `to_ollama_prompt()`) — universal textual tool block for models without native tool calling
 
 Skills read declared keys via `BaseSkill.credential()`. Hosts inject through `SkillLoader.resolve_env_vars()` / `SkillContext(secret_provider=...)` (see [API keys](usage/api_keys.md#secret-managers)).
 
-**Multiple skills:** use [`SkillContext`](usage/skill_chaining.md#skillcontext--discovery-filters) instead of loading each skill separately — `merge_system()`, `tools(provider)`, `ollama_prompt`, and `execute()` on one session. Single-skill `load_skill()` is unchanged.
+**Multiple skills:** use [`SkillContext`](usage/skill_context.md) instead of loading each skill separately — `merge_system()`, `tools(provider)`, `prompt`, and auto-healing `execute(tool_call.name, args)` on one session. Single-skill `load_skill()` is unchanged.
 
 ### Step 3: Directive injection
 
@@ -137,10 +139,11 @@ Skillware is designed to be the "Standard Library" for all agents.
 | :--- | :--- |
 | **Google Gemini** | Native `google-genai` support. Automatic type mapping. |
 | **Anthropic Claude** | Native `anthropic` support. XML/JSON handling. |
-| **Ollama** | Native `ollama` Python client support. Fully local JSON handling. |
-| **OpenAI GPT** | `to_openai_tool()`; Chat Completions tool calling. |
+| **Ollama** | Native `ollama.chat(..., tools=ctx.tools("ollama"))` via `to_openai_tool()`, plus universal `to_prompt()` fallback for older checkpoints. |
+| **OpenAI GPT** | `to_openai_tool()` (Chat Completions) and `to_openai_responses_tool()` (Responses API). |
 | **DeepSeek** | `to_deepseek_tool()`; separate adapter, OpenAI-compatible client. |
 | **AWS Bedrock** | `to_bedrock_tool()`; Converse API tool use. Azure OpenAI and Vertex reuse OpenAI/Gemini adapters — see [Enterprise cloud](usage/enterprise_cloud.md). |
+| **Model Context Protocol (MCP)** | `to_mcp_tool()` (`ctx.tools("mcp")`); zero-dependency MCP `Tool` schema export. |
 | **Local LLaMA** | (Planned) GBNF Grammar generation from manifests. |
 
 ---

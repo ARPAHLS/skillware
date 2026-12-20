@@ -773,3 +773,317 @@ def test_load_skill_emits_deprecation_warning(tmp_path, monkeypatch):
     ):
         bundle = SkillLoader.load_skill("demo/legacy")
     assert bundle["manifest"]["deprecated"] is True
+
+
+def test_tool_name_public_helper():
+    bundle = {
+        "manifest": {"name": "office/pdf_form_filler"},
+        "registry_id": "office/pdf_form_filler",
+    }
+    assert SkillLoader.tool_name(bundle) == "office_pdf_form_filler"
+    assert (
+        SkillLoader.tool_name({"name": "office/pdf_form_filler"})
+        == "office_pdf_form_filler"
+    )
+    assert SkillLoader.tool_name("office/pdf_form_filler") == "office_pdf_form_filler"
+    assert SkillLoader.tool_name("office_pdf_form_filler") == "office_pdf_form_filler"
+    assert (
+        SkillLoader.tool_name({"manifest": {}, "registry_id": "defi/evm_reader"})
+        == "defi_evm_reader"
+    )
+    assert SkillLoader.tool_name("") == "unknown_tool"
+    assert SkillLoader.tool_name(None) == "unknown_tool"
+    assert SkillLoader.tool_name({"manifest": None}) == "unknown_tool"
+    assert len(SkillLoader.tool_name("x" * 100)) == 64
+
+
+def test_to_openai_responses_tool():
+    bundle = {
+        "manifest": {
+            "name": "compliance/tos_evaluator",
+            "description": "Evaluate site policy.",
+            "parameters": {
+                "type": "object",
+                "properties": {"target_url": {"type": "string"}},
+                "required": ["target_url"],
+            },
+        }
+    }
+    tool = SkillLoader.to_openai_responses_tool(bundle)
+    assert tool == {
+        "type": "function",
+        "name": "compliance_tos_evaluator",
+        "description": "Evaluate site policy.",
+        "parameters": {
+            "type": "object",
+            "properties": {"target_url": {"type": "string"}},
+            "required": ["target_url"],
+        },
+    }
+    strict_tool = SkillLoader.to_openai_responses_tool(bundle, strict=True)
+    assert strict_tool["strict"] is True
+
+    empty_tool = SkillLoader.to_openai_responses_tool(
+        {"manifest": {"name": "office/ping"}}
+    )
+    assert empty_tool["parameters"] == {"type": "object", "properties": {}}
+
+
+def test_to_mcp_tool():
+    bundle = {
+        "manifest": {
+            "name": "defi/evm_reader",
+            "description": "Read EVM state.",
+            "parameters": {
+                "type": "object",
+                "properties": {"chain": {"type": "string"}},
+                "required": ["chain"],
+            },
+        }
+    }
+    tool = SkillLoader.to_mcp_tool(bundle)
+    assert tool == {
+        "name": "defi_evm_reader",
+        "description": "Read EVM state.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"chain": {"type": "string"}},
+            "required": ["chain"],
+        },
+    }
+    empty_tool = SkillLoader.to_mcp_tool({"manifest": {"name": "office/ping"}})
+    assert empty_tool["inputSchema"] == {"type": "object", "properties": {}}
+
+
+def test_to_prompt_and_ollama_alias():
+    bundle = {
+        "manifest": {
+            "name": "demo/echo",
+            "description": "Echo text.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "Input"}},
+                "required": ["text"],
+            },
+        }
+    }
+    assert SkillLoader.to_prompt(bundle) == SkillLoader.to_ollama_prompt(bundle)
+    # Null / empty parameters should not raise
+    minimal = SkillLoader.to_prompt(
+        {"manifest": {"name": "demo/empty", "parameters": {"properties": None}}}
+    )
+    assert "### Tool: `demo/empty`" in minimal
+    assert "- None" in minimal
+
+
+def test_to_tool_dispatcher_all_providers():
+    bundle = {
+        "manifest": {
+            "name": "optimization/prompt_rewriter",
+            "description": "Compress prompts.",
+            "parameters": {
+                "type": "object",
+                "properties": {"raw_text": {"type": "string"}},
+                "required": ["raw_text"],
+            },
+        }
+    }
+    assert SkillLoader.to_tool(bundle, "openai") == SkillLoader.to_openai_tool(bundle)
+    assert SkillLoader.to_tool(bundle, "ollama") == SkillLoader.to_openai_tool(bundle)
+    assert SkillLoader.to_tool(bundle, " OLLAMA ") == SkillLoader.to_openai_tool(bundle)
+    assert SkillLoader.to_tool(
+        bundle, "openai_responses"
+    ) == SkillLoader.to_openai_responses_tool(bundle)
+    assert SkillLoader.to_tool(
+        bundle, "openai_responses", strict=True
+    ) == SkillLoader.to_openai_responses_tool(bundle, strict=True)
+    assert SkillLoader.to_tool(bundle, "claude") == SkillLoader.to_claude_tool(bundle)
+    assert SkillLoader.to_tool(bundle, "deepseek") == SkillLoader.to_deepseek_tool(
+        bundle
+    )
+    assert SkillLoader.to_tool(bundle, "bedrock") == SkillLoader.to_bedrock_tool(bundle)
+    assert SkillLoader.to_tool(bundle, "mcp") == SkillLoader.to_mcp_tool(bundle)
+
+    with pytest.raises(ValueError, match="openai_responses.*ollama, or mcp"):
+        SkillLoader.to_tool(bundle, "unknown_provider")
+    with pytest.raises(ValueError, match="Unknown provider"):
+        SkillLoader.to_tool(bundle, "")
+
+    pytest.importorskip("google.genai")
+    gem = SkillLoader.to_tool(bundle, "gemini")
+    assert gem.function_declarations[0].name == "optimization_prompt_rewriter"
+
+
+def test_to_gemini_tool_handles_union_types_oneof_and_non_string_enums():
+    pytest.importorskip("google.genai")
+    bundle = {
+        "manifest": {
+            "name": "demo/complex_schema",
+            "description": "Complex JSON schema edge cases.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "lines": {
+                        "type": ["string", "array"],
+                        "items": {"type": "string"},
+                        "description": "String or lines.",
+                    },
+                    "optional_tag": {
+                        "type": ["string", "null"],
+                        "description": "Nullable tag.",
+                    },
+                    "reading_frame": {
+                        "type": "integer",
+                        "enum": [0, 1, 2],
+                        "description": "Frame offset.",
+                    },
+                    "choice": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {"type": "integer"},
+                        ]
+                    },
+                },
+            },
+        }
+    }
+    decl = SkillLoader.to_gemini_tool(bundle).function_declarations[0]
+    props = decl.parameters.properties
+    assert len(props["lines"].any_of) == 2
+    assert {b.type.name for b in props["lines"].any_of} == {"STRING", "ARRAY"}
+    assert props["optional_tag"].type.name == "STRING"
+    assert props["optional_tag"].nullable is True
+    assert props["reading_frame"].type.name == "INTEGER"
+    assert props["reading_frame"].minimum == 0
+    assert props["reading_frame"].maximum == 2
+    assert "0, 1, 2" in (props["reading_frame"].description or "")
+    assert len(props["choice"].any_of) == 2
+
+
+def test_adapters_do_not_mutate_manifest():
+    import copy
+
+    bundle = {
+        "manifest": {
+            "name": "demo/immutable",
+            "description": "Immutability check.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "nested": {
+                        "type": "object",
+                        "properties": {"flag": {"type": "boolean"}},
+                    }
+                },
+            },
+        }
+    }
+    snapshot = copy.deepcopy(bundle["manifest"])
+    for provider in (
+        "openai",
+        "openai_responses",
+        "claude",
+        "deepseek",
+        "bedrock",
+        "ollama",
+        "mcp",
+    ):
+        out = SkillLoader.to_tool(bundle, provider)
+        if provider in ("openai", "deepseek", "ollama"):
+            out["function"]["parameters"]["properties"]["injected"] = {"type": "string"}
+        elif provider == "openai_responses":
+            out["parameters"]["properties"]["injected"] = {"type": "string"}
+        elif provider in ("claude", "mcp"):
+            out["input_schema" if provider == "claude" else "inputSchema"][
+                "properties"
+            ]["injected"] = {"type": "string"}
+        elif provider == "bedrock":
+            out["toolSpec"]["inputSchema"]["json"]["properties"]["injected"] = {
+                "type": "string"
+            }
+        assert bundle["manifest"] == snapshot
+
+
+_BUNDLED_SKILL_IDS = sorted(
+    f"{p.parent.parent.name}/{p.parent.name}"
+    for p in (Path(__file__).resolve().parent.parent / "skills").glob(
+        "*/*/manifest.yaml"
+    )
+)
+_TOOL_NAME_RE = __import__("re").compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+@pytest.mark.parametrize("skill_id", _BUNDLED_SKILL_IDS)
+@pytest.mark.parametrize(
+    "adapter",
+    [
+        "openai",
+        "openai_responses",
+        "claude",
+        "gemini",
+        "deepseek",
+        "bedrock",
+        "ollama",
+        "mcp",
+        "prompt",
+    ],
+)
+def test_full_registry_adapter_contract_matrix(skill_id: str, adapter: str):
+    """Every bundled skill must convert cleanly across every adapter without mutation."""
+    import copy
+    import json
+    import warnings
+
+    if adapter == "gemini":
+        pytest.importorskip("google.genai")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        bundle = SkillLoader.load_skill(
+            skill_id, check_requirements=False, execute_module=False
+        )
+
+    manifest_before = copy.deepcopy(bundle["manifest"])
+    expected_name = SkillLoader.tool_name(bundle)
+    assert _TOOL_NAME_RE.match(expected_name)
+
+    if adapter == "prompt":
+        text = SkillLoader.to_prompt(bundle)
+        assert isinstance(text, str) and text.strip()
+        assert text == SkillLoader.to_ollama_prompt(bundle)
+    elif adapter == "gemini":
+        tool = SkillLoader.to_tool(bundle, "gemini")
+        decl = tool.function_declarations[0]
+        assert decl.name == expected_name
+        assert _TOOL_NAME_RE.match(decl.name)
+        assert decl.parameters.type.name == "OBJECT"
+    else:
+        tool = SkillLoader.to_tool(bundle, adapter)
+        serialized = json.dumps(tool)
+        assert serialized
+        if adapter in ("openai", "deepseek", "ollama"):
+            assert tool["type"] == "function"
+            name = tool["function"]["name"]
+            params = tool["function"]["parameters"]
+        elif adapter == "openai_responses":
+            assert tool["type"] == "function"
+            name = tool["name"]
+            params = tool["parameters"]
+        elif adapter == "claude":
+            name = tool["name"]
+            params = tool["input_schema"]
+        elif adapter == "bedrock":
+            name = tool["toolSpec"]["name"]
+            params = tool["toolSpec"]["inputSchema"]["json"]
+        elif adapter == "mcp":
+            name = tool["name"]
+            params = tool["inputSchema"]
+        else:
+            pytest.fail(f"Unhandled adapter {adapter!r}")
+        assert name == expected_name
+        assert _TOOL_NAME_RE.match(name)
+        assert params.get("type") == "object"
+        assert isinstance(params.get("properties"), dict)
+
+    # Second call must produce identical manifest (zero mutation)
+    assert bundle["manifest"] == manifest_before

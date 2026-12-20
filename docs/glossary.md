@@ -88,7 +88,8 @@ Skillware provides progressive disclosure primitives via `SkillContext` to preve
 
 | Primary | Means | Avoid |
 | :--- | :--- | :--- |
-| **`SkillContext`** | Host agent context manager that discovers and orchestrates registry skills for multi-skill agent sessions without polluting context windows | raw system prompt stuffing |
+| **`SkillContext`** | Host agent context manager that discovers and orchestrates registry skills for multi-skill agent sessions with auto-healing sanitized tool-name dispatch and wire-schema export — see [SkillContext reference](usage/skill_context.md) | raw system prompt stuffing |
+| **Wire-schema adapter** | Adapter in `SkillLoader` grouped by wire format (`to_tool(bundle, provider)` across `openai`, `openai_responses`, `claude`, `gemini`, `deepseek`, `bedrock`, `ollama`, `mcp`, plus `to_prompt()` fallback) rather than per vendor brand | per-vendor duplicate adapters |
 | **Context mode** | Strategy used by `SkillContext` for prompt assembly: `brief`, `tools_only`, or `directives` | "prompt style" |
 | **`brief` mode** | Default context mode; outputs a single-line taxonomy summary per skill (`- **{name}** [{trust_tier}][{pkg_tier}:{shape}:{target}]: {short}`) consuming ~45 tokens per skill | dumping full documentation into the system prompt |
 | **`tools_only` mode** | Exports schema function declarations to the host LLM with zero system prompt injections | "schema-only" |

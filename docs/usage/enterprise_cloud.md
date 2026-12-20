@@ -18,9 +18,11 @@ Skill **runtime keys** (Etherscan, Companies House, Gmail, etc.) stay on the ski
 | AWS Bedrock **Converse** API | `to_bedrock_tool()` | [bedrock.md](bedrock.md) |
 | Azure OpenAI deployment | `to_openai_tool()` | [azure_openai.md](azure_openai.md) |
 | Google Vertex AI (Gemini) | `to_gemini_tool()` | [vertex.md](vertex.md) |
-| Direct Gemini / Claude / OpenAI / DeepSeek API | Provider-specific `to_*_tool()` | [Usage index](README.md) |
-| OpenAI-compatible gateway (Groq, vLLM, LiteLLM, …) | `to_openai_tool()` | [openai_compatible.md](openai_compatible.md) |
-| Local Ollama without native tools | `to_ollama_prompt()` | [ollama.md](ollama.md) |
+| OpenAI Responses API | `to_openai_responses_tool()` | [openai.md](openai.md) |
+| Direct Gemini / Claude / OpenAI / DeepSeek API | Provider-specific `to_*_tool()` or `to_tool(bundle, provider)` | [Usage index](README.md) |
+| OpenAI-compatible gateway (Groq, vLLM, LiteLLM, native Ollama) | `to_openai_tool()` (`ctx.tools("openai" \| "ollama")`) | [openai_compatible.md](openai_compatible.md) |
+| Model Context Protocol (MCP) | `to_mcp_tool()` (`ctx.tools("mcp")`) | [skill_context.md](skill_context.md) |
+| Any model without native tools (prompt mode) | `to_prompt()` (alias: `to_ollama_prompt()`) | [ollama.md](ollama.md) |
 
 Do **not** add a new adapter per cloud vendor when the schema is already covered — document the routing instead.
 
@@ -51,6 +53,7 @@ Run your agent loop (see provider guide). Skills and `execute()` behave the same
 
 ## Related
 
+- [SkillContext reference](skill_context.md)
 - [Usage guide index](README.md)
 - [API keys for skills](api_keys.md)
 - [Agent loops](agent_loops.md)

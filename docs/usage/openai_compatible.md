@@ -13,12 +13,14 @@ then use the model ID published by that host.
 
 | Situation | Skillware adapter | Guide |
 | :--- | :--- | :--- |
-| OpenAI or a host that accepts the OpenAI `tools` schema | `to_openai_tool()` | This guide and [OpenAI](openai.md) |
+| OpenAI Chat Completions, native Ollama (`tools=[...]`), or OpenAI-compatible hosts | `to_openai_tool()` / `to_tool(..., "openai" \| "ollama")` | This guide, [OpenAI](openai.md), and [Ollama](ollama.md) |
+| OpenAI Responses API (`client.responses.create`) | `to_openai_responses_tool()` / `to_tool(..., "openai_responses")` | [OpenAI](openai.md) |
 | DeepSeek's first-party API | `to_deepseek_tool()` | [DeepSeek](deepseek.md) |
 | Gemini or Claude's native tool API | `to_gemini_tool()` or `to_claude_tool()` | [Gemini](gemini.md) or [Claude](claude.md) |
 | AWS Bedrock Converse API | `to_bedrock_tool()` | [Bedrock](bedrock.md) |
+| Model Context Protocol (MCP) | `to_mcp_tool()` | [SkillContext reference](skill_context.md) |
 | Azure OpenAI or Vertex AI (Gemini) | `to_openai_tool()` or `to_gemini_tool()` | [Enterprise cloud](enterprise_cloud.md) |
-| Ollama prompt mode, without OpenAI-style tool calling | `to_ollama_prompt()` | [Ollama](ollama.md) |
+| Any model without native tool calling (prompt mode) | `to_prompt()` (alias: `to_ollama_prompt()`) | [Ollama](ollama.md) |
 
 Use a provider-specific adapter when the provider's schema differs. Do not add
 one `to_*_tool()` method per OpenAI-compatible vendor.
@@ -93,6 +95,7 @@ instead of treating it as structured tool calling.
 
 ## Related documents
 
+- [SkillContext reference](skill_context.md)
 - [Runnable example: `openai_compatible_host.py`](../../examples/openai_compatible_host.py)
 - [Usage: OpenAI](openai.md)
 - [Usage: DeepSeek](deepseek.md)

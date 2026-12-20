@@ -29,6 +29,7 @@ with unchanged `SkillLoader.load_skill("<category>/<skill_name>")` IDs.
 ### Usage and Configuration
 
 - [Usage guides](usage/README.md)
+- [SkillContext reference](usage/skill_context.md)
 - [Agent loops](usage/agent_loops.md)
 - [Skill chaining](usage/skill_chaining.md)
 - [CLI reference](usage/cli.md)

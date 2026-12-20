@@ -1,6 +1,7 @@
 # Copyright (c) 2026 ARPA Hellenic Logical Systems
 # SPDX-License-Identifier: MIT
 
+import copy
 import inspect
 import os
 import re
@@ -9,7 +10,7 @@ import yaml
 import json
 import importlib.util
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Type
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Type
 
 import skillware.core.discovery as _discovery
 from skillware.core.discovery import (
@@ -306,28 +307,62 @@ class SkillLoader:
             }
         return {}
 
+    SUPPORTED_TOOL_PROVIDERS: Tuple[str, ...] = (
+        "gemini",
+        "claude",
+        "openai",
+        "openai_responses",
+        "deepseek",
+        "bedrock",
+        "ollama",
+        "mcp",
+    )
+
     @staticmethod
     def _normalize_tool_parameters(parameters: Any) -> Dict[str, Any]:
-        """Ensure provider tool schemas always include an object root."""
-        if not isinstance(parameters, dict) or not parameters:
+        """Ensure provider tool schemas always include an object root without mutating inputs."""
+        if not isinstance(parameters, Mapping) or not parameters:
             return {"type": "object", "properties": {}}
-        if "type" not in parameters:
-            normalized = dict(parameters)
+        normalized: Dict[str, Any] = copy.deepcopy(dict(parameters))
+        if "type" not in normalized:
             normalized["type"] = "object"
+        if normalized.get("type") == "object":
             normalized.setdefault("properties", {})
-            return normalized
-        return parameters
+        return normalized
+
+    @staticmethod
+    def tool_name(skill_bundle_or_name: Any) -> str:
+        """
+        Return the canonical sanitized function-calling tool name
+        (for example ``'office_pdf_form_filler'`` from ``'office/pdf_form_filler'``).
+
+        Accepts a skill bundle dict (from ``load_skill``), a manifest dict, or a
+        registry ID / name string.
+        """
+        if isinstance(skill_bundle_or_name, Mapping):
+            manifest = skill_bundle_or_name.get("manifest")
+            if isinstance(manifest, Mapping):
+                raw = (
+                    manifest.get("name")
+                    or skill_bundle_or_name.get("registry_id")
+                    or "unknown_tool"
+                )
+            else:
+                raw = skill_bundle_or_name.get("name") or "unknown_tool"
+        else:
+            raw = str(skill_bundle_or_name or "")
+        return SkillLoader._sanitize_function_tool_name(str(raw))
 
     @staticmethod
     def to_claude_tool(skill_bundle: Dict[str, Any]) -> Dict[str, Any]:
         """
         Converts a skill manifest to an Anthropic Claude tool definition.
         """
-        manifest = skill_bundle.get("manifest", {})
+        manifest = skill_bundle.get("manifest") or {}
         name = SkillLoader._sanitize_claude_tool_name(
             manifest.get("name", "unknown_tool")
         )
-        description = manifest.get("description", "")
+        description = str(manifest.get("description") or "")
         parameters = SkillLoader._normalize_tool_parameters(
             manifest.get("parameters", {})
         )
@@ -378,19 +413,50 @@ class SkillLoader:
                 "google-genai is required for to_gemini_tool. Install with: pip install google-genai"
             )
 
-        manifest = skill_bundle.get("manifest", {})
+        manifest = skill_bundle.get("manifest") or {}
         raw_name = manifest.get("name", "unknown_tool")
         name = SkillLoader._sanitize_gemini_tool_name(raw_name)
-        description = manifest.get("description", "")
+        description = str(manifest.get("description") or "")
         parameters = SkillLoader._normalize_tool_parameters(
             manifest.get("parameters", {})
         )
 
-        # Helper to recursively upper-case 'type' fields (including array items and unions)
+        # Helper to recursively convert JSON Schema Draft-07 constructs into
+        # Gemini OpenAPI 3.0 Protobuf Schema (UPPERCASE types, anyOf unions,
+        # string-only enums).
         def sanitize_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
             new_schema = schema.copy()
-            if "type" in new_schema and isinstance(new_schema["type"], str):
-                new_schema["type"] = new_schema["type"].upper()
+            raw_type = new_schema.get("type")
+            if isinstance(raw_type, str):
+                new_schema["type"] = raw_type.upper()
+            elif isinstance(raw_type, list):
+                non_null = [
+                    str(t).upper() for t in raw_type if str(t).lower() != "null"
+                ]
+                if len(non_null) < len(raw_type):
+                    new_schema["nullable"] = True
+                if len(non_null) == 1:
+                    new_schema["type"] = non_null[0]
+                elif len(non_null) > 1:
+                    new_schema.pop("type", None)
+                    items_schema = new_schema.pop("items", None)
+                    props_schema = new_schema.pop("properties", None)
+                    req_schema = new_schema.pop("required", None)
+                    branches: List[Dict[str, Any]] = []
+                    for t in non_null:
+                        branch: Dict[str, Any] = {"type": t}
+                        if t == "ARRAY" and isinstance(items_schema, dict):
+                            branch["items"] = sanitize_schema(items_schema)
+                        if t == "OBJECT" and isinstance(props_schema, dict):
+                            branch["properties"] = {
+                                k: sanitize_schema(v) if isinstance(v, dict) else v
+                                for k, v in props_schema.items()
+                            }
+                            if isinstance(req_schema, list):
+                                branch["required"] = list(req_schema)
+                        branches.append(branch)
+                    new_schema["anyOf"] = branches
+
             if "properties" in new_schema and isinstance(
                 new_schema["properties"], dict
             ):
@@ -400,12 +466,50 @@ class SkillLoader:
                 }
             if "items" in new_schema and isinstance(new_schema["items"], dict):
                 new_schema["items"] = sanitize_schema(new_schema["items"])
-            for union_key in ("anyOf", "oneOf"):
-                if union_key in new_schema and isinstance(new_schema[union_key], list):
-                    new_schema[union_key] = [
-                        sanitize_schema(sub) if isinstance(sub, dict) else sub
-                        for sub in new_schema[union_key]
+            if "additionalProperties" in new_schema and isinstance(
+                new_schema["additionalProperties"], dict
+            ):
+                new_schema["additionalProperties"] = sanitize_schema(
+                    new_schema["additionalProperties"]
+                )
+            if "oneOf" in new_schema and isinstance(new_schema["oneOf"], list):
+                one_of = [
+                    sanitize_schema(sub) if isinstance(sub, dict) else sub
+                    for sub in new_schema.pop("oneOf")
+                ]
+                new_schema.setdefault("anyOf", one_of)
+            if "anyOf" in new_schema and isinstance(new_schema["anyOf"], list):
+                new_schema["anyOf"] = [
+                    sanitize_schema(sub) if isinstance(sub, dict) else sub
+                    for sub in new_schema["anyOf"]
+                ]
+            if "enum" in new_schema and isinstance(new_schema["enum"], list):
+                raw_enum = new_schema["enum"]
+                if new_schema.get("type") in (None, "STRING") and all(
+                    isinstance(v, str) for v in raw_enum
+                ):
+                    new_schema["enum"] = list(raw_enum)
+                elif new_schema.get("type") in (None, "STRING"):
+                    new_schema["enum"] = [str(v) for v in raw_enum]
+                else:
+                    # Gemini Protobuf Schema only supports string enums; preserve
+                    # numeric bounds and document allowed values in description.
+                    new_schema.pop("enum", None)
+                    numeric_vals = [
+                        v
+                        for v in raw_enum
+                        if isinstance(v, (int, float)) and not isinstance(v, bool)
                     ]
+                    if numeric_vals and len(numeric_vals) == len(raw_enum):
+                        new_schema.setdefault("minimum", min(numeric_vals))
+                        new_schema.setdefault("maximum", max(numeric_vals))
+                    allowed_text = ", ".join(str(v) for v in raw_enum)
+                    desc = str(new_schema.get("description") or "").strip()
+                    if allowed_text and allowed_text not in desc:
+                        suffix = f"Allowed values: {allowed_text}."
+                        new_schema["description"] = (
+                            f"{desc} {suffix}".strip() if desc else suffix
+                        )
             return new_schema
 
         return types.Tool(
@@ -424,11 +528,13 @@ class SkillLoader:
     def to_openai_tool(skill_bundle: Dict[str, Any]) -> Dict[str, Any]:
         """
         Converts a skill manifest to an OpenAI Chat Completions tool definition.
+        Also covers Azure OpenAI, OpenRouter, vLLM, Groq, LiteLLM, Mistral,
+        Together, Fireworks, and native Ollama (``ollama.chat(..., tools=[...])``).
         See: https://platform.openai.com/docs/guides/function-calling
         """
-        manifest = skill_bundle.get("manifest", {})
+        manifest = skill_bundle.get("manifest") or {}
         raw_name = manifest.get("name", "unknown_tool")
-        description = manifest.get("description", "")
+        description = str(manifest.get("description") or "")
         parameters = SkillLoader._normalize_tool_parameters(
             manifest.get("parameters", {})
         )
@@ -443,15 +549,59 @@ class SkillLoader:
         }
 
     @staticmethod
+    def to_openai_responses_tool(
+        skill_bundle: Dict[str, Any],
+        *,
+        strict: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """
+        Converts a skill manifest to an OpenAI Responses API function tool definition
+        (``client.responses.create(..., tools=[...])``).
+        See: https://platform.openai.com/docs/guides/function-calling
+        """
+        manifest = skill_bundle.get("manifest") or {}
+        raw_name = manifest.get("name", "unknown_tool")
+        description = str(manifest.get("description") or "")
+        parameters = SkillLoader._normalize_tool_parameters(
+            manifest.get("parameters", {})
+        )
+        tool: Dict[str, Any] = {
+            "type": "function",
+            "name": SkillLoader._sanitize_openai_tool_name(raw_name),
+            "description": description,
+            "parameters": parameters,
+        }
+        if strict is not None:
+            tool["strict"] = bool(strict)
+        return tool
+
+    @staticmethod
+    def to_mcp_tool(skill_bundle: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Converts a skill manifest to a Model Context Protocol (MCP) Tool schema dict
+        (``{"name", "description", "inputSchema"}``) with zero extra dependencies.
+        """
+        manifest = skill_bundle.get("manifest") or {}
+        description = str(manifest.get("description") or "")
+        parameters = SkillLoader._normalize_tool_parameters(
+            manifest.get("parameters", {})
+        )
+        return {
+            "name": SkillLoader.tool_name(skill_bundle),
+            "description": description,
+            "inputSchema": parameters,
+        }
+
+    @staticmethod
     def to_deepseek_tool(skill_bundle: Dict[str, Any]) -> Dict[str, Any]:
         """
         Converts a skill manifest to a DeepSeek API tool definition.
         DeepSeek uses an OpenAI-compatible tools schema; this adapter is separate from
         to_openai_tool() by design. See: https://api-docs.deepseek.com/
         """
-        manifest = skill_bundle.get("manifest", {})
+        manifest = skill_bundle.get("manifest") or {}
         raw_name = manifest.get("name", "unknown_tool")
-        description = manifest.get("description", "")
+        description = str(manifest.get("description") or "")
         parameters = SkillLoader._normalize_tool_parameters(
             manifest.get("parameters", {})
         )
@@ -476,7 +626,7 @@ class SkillLoader:
         Pass the return value inside toolConfig.tools when calling converse().
         See: https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use.html
         """
-        manifest = skill_bundle.get("manifest", {})
+        manifest = skill_bundle.get("manifest") or {}
         raw_name = manifest.get("name", "unknown_tool")
         parameters = SkillLoader._normalize_tool_parameters(
             manifest.get("parameters", {})
@@ -484,35 +634,101 @@ class SkillLoader:
         return {
             "toolSpec": {
                 "name": SkillLoader._sanitize_bedrock_tool_name(raw_name),
-                "description": manifest.get("description", ""),
+                "description": str(manifest.get("description") or ""),
                 "inputSchema": {"json": parameters},
             }
         }
 
     @staticmethod
-    def to_ollama_prompt(skill_bundle: Dict[str, Any]) -> str:
+    def _normalize_tool_provider(provider: Any) -> str:
+        if not isinstance(provider, str) or not provider.strip():
+            raise ValueError(
+                f"Unknown provider {provider!r}; choose gemini, claude, openai, "
+                "openai_responses, deepseek, bedrock, ollama, or mcp"
+            )
+        key = provider.strip().lower()
+        if key not in SkillLoader.SUPPORTED_TOOL_PROVIDERS:
+            raise ValueError(
+                f"Unknown provider {provider!r}; choose gemini, claude, openai, "
+                "openai_responses, deepseek, bedrock, ollama, or mcp"
+            )
+        return key
+
+    @staticmethod
+    def to_tool(skill_bundle: Dict[str, Any], provider: str, **kwargs: Any) -> Any:
         """
-        Converts a skill manifest to a textual description suitable for a system prompt.
-        This allows older models (like Llama 3) running via Ollama without native tool-calling
-        API support to understand and utilize the skill via text generation.
+        Unified provider adapter dispatcher (grouped by wire schema).
+
+        Dispatches ``gemini``, ``claude``, ``openai``, ``openai_responses``,
+        ``deepseek``, ``bedrock``, ``ollama`` (wired to OpenAI Chat Completions
+        schema), and ``mcp``.
         """
-        manifest = skill_bundle.get("manifest", {})
+        key = SkillLoader._normalize_tool_provider(provider)
+        if key == "gemini":
+            return SkillLoader.to_gemini_tool(skill_bundle, **kwargs)
+        if key == "claude":
+            return SkillLoader.to_claude_tool(skill_bundle, **kwargs)
+        if key in {"openai", "ollama"}:
+            return SkillLoader.to_openai_tool(skill_bundle, **kwargs)
+        if key == "openai_responses":
+            return SkillLoader.to_openai_responses_tool(skill_bundle, **kwargs)
+        if key == "deepseek":
+            return SkillLoader.to_deepseek_tool(skill_bundle, **kwargs)
+        if key == "bedrock":
+            return SkillLoader.to_bedrock_tool(skill_bundle, **kwargs)
+        if key == "mcp":
+            return SkillLoader.to_mcp_tool(skill_bundle, **kwargs)
+        raise ValueError(
+            f"Unknown provider {provider!r}; choose gemini, claude, openai, "
+            "openai_responses, deepseek, bedrock, ollama, or mcp"
+        )
+
+    @staticmethod
+    def to_prompt(skill_bundle: Dict[str, Any]) -> str:
+        """
+        Converts a skill manifest to a universal textual tool specification
+        suitable for a system prompt on any custom, local, or legacy model
+        without native tool-calling API support (raw llama.cpp, older local
+        checkpoints, or non-tool-calling OpenRouter/vLLM models).
+        """
+        manifest = skill_bundle.get("manifest") or {}
         name = manifest.get("name", "unknown_tool")
-        description = manifest.get("description", "").strip()
-        parameters = manifest.get("parameters", {})
+        description = str(manifest.get("description") or "").strip()
+        parameters = manifest.get("parameters") or {}
 
         prompt = f"### Tool: `{name}`\n"
         prompt += f"**Description:** {description}\n"
         prompt += "**Parameters:**\n"
 
-        props = parameters.get("properties", {})
-        required = parameters.get("required", [])
+        props = (
+            parameters.get("properties") or {}
+            if isinstance(parameters, Mapping)
+            else {}
+        )
+        required = (
+            parameters.get("required") or [] if isinstance(parameters, Mapping) else []
+        )
+        if not isinstance(props, Mapping):
+            props = {}
+        if not isinstance(required, (list, tuple, set)):
+            required = []
 
         if not props:
             prompt += "- None\n"
         else:
             for k, v in props.items():
+                prop_schema = v if isinstance(v, Mapping) else {}
                 req_str = "Required" if k in required else "Optional"
-                prompt += f"- `{k}` ({v.get('type', 'any')}): {v.get('description', '')} [{req_str}]\n"
+                prompt += (
+                    f"- `{k}` ({prop_schema.get('type', 'any')}): "
+                    f"{prop_schema.get('description', '')} [{req_str}]\n"
+                )
 
         return prompt
+
+    @staticmethod
+    def to_ollama_prompt(skill_bundle: Dict[str, Any]) -> str:
+        """
+        Backward-compatible alias for ``to_prompt()``.
+        """
+        return SkillLoader.to_prompt(skill_bundle)
