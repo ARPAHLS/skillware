@@ -111,10 +111,14 @@ from skillware import SkillContext
 
 ctx = SkillContext(categories=["compliance"], mode="brief")
 tools = ctx.tools("bedrock")
+# Pass use["name"] directly into ctx.execute(use["name"], dict(use["input"]))
 ```
+
+See [SkillContext reference](skill_context.md) for auto-healing tool-name dispatch, async execution, and audit hooks.
 
 ## Related
 
+- [SkillContext reference](skill_context.md)
 - [Enterprise cloud overview](enterprise_cloud.md)
 - [Agent loops](agent_loops.md)
 - [Install extras](install_extras.md)

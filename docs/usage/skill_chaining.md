@@ -2,7 +2,7 @@
 
 How to combine multiple skills in one host session — model-driven multi-tool routing, host-owned sequential chains, and config-defined named chains.
 
-**Related:** [#330](https://github.com/ARPAHLS/skillware/issues/330) (implementation), [#297](https://github.com/ARPAHLS/skillware/issues/297) (docs), [Agent loops](agent_loops.md), [CLI — context & chain](cli.md#skillware-context), [`.skillware.yaml.example`](../../.skillware.yaml.example)
+**Related:** [SkillContext reference](skill_context.md), [Dispatch audit trail](audit_trail.md), [Agent loops](agent_loops.md), [CLI — context & chain](cli.md#skillware-context), [`.skillware.yaml.example`](../../.skillware.yaml.example)
 
 Skills **never call each other**. The host (your agent loop, script, or `run_chain()`) owns discovery, context assembly, ordering, and each `execute()` call.
 
@@ -100,10 +100,12 @@ from skillware import SkillContext
 
 ctx = SkillContext(categories=["security"], mode="brief")
 system = ctx.merge_system(host_system_prompt)
-tools = ctx.tools("gemini")   # gemini | claude | openai | deepseek | bedrock
-ollama_block = ctx.ollama_prompt  # brief + JSON tool blocks for Ollama prompt mode
-# Optional: secret_provider=MappingSecretProvider({...}) or a custom get() for Vault / workload identity
+tools = ctx.tools("gemini")   # gemini | claude | openai | openai_responses | deepseek | bedrock | ollama | mcp
+prompt_block = ctx.prompt     # brief + JSON tool blocks for prompt-mode models (alias: ctx.ollama_prompt)
+# Optional: secret_provider=MappingSecretProvider({...}) or audit_log_path=Path("logs/audit.jsonl")
 ```
+
+See [SkillContext reference](skill_context.md) for taxonomy filters, auto-healing `tool_call.name` dispatch, `aexecute()`, and collision handling.
 
 CLI mirror:
 

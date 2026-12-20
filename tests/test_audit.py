@@ -205,3 +205,32 @@ async def test_concurrent_async_and_threaded_stress(tmp_path: Path) -> None:
     lines = log_path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 50
     assert verify_audit_log(log_path) is True
+
+
+@pytest.mark.asyncio
+async def test_audit_logs_canonical_skill_id_for_sanitized_tool_dispatch(
+    tmp_path: Path,
+) -> None:
+    events: List[Dict[str, Any]] = []
+    log_path = tmp_path / "sanitized_dispatch.jsonl"
+    ctx = SkillContext(
+        skills=["optimization/prompt_rewriter"],
+        on_dispatch=events.append,
+        audit_log_path=log_path,
+    )
+
+    ctx.execute(
+        "optimization_prompt_rewriter",
+        {"raw_text": "Sync sanitized call", "compression_aggression": "low"},
+        audit_meta={"trace_id": "t-sync"},
+    )
+    await ctx.aexecute(
+        "optimization_prompt_rewriter",
+        {"raw_text": "Async sanitized call", "compression_aggression": "low"},
+        audit_meta={"trace_id": "t-async"},
+    )
+
+    assert len(events) == 2
+    assert all(ev["skill_id"] == "optimization/prompt_rewriter" for ev in events)
+    assert all(ev["status"] == "ok" for ev in events)
+    assert verify_audit_log(log_path) is True

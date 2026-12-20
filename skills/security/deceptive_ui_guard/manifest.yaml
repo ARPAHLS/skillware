@@ -46,10 +46,10 @@ parameters:
       type: string
       description: Render lane mode using headless browser computed style/visual extraction.
       enum:
-        - off
-        - auto
-        - force
-      default: off
+        - "off"
+        - "auto"
+        - "force"
+      default: "off"
     surface_profile:
       type: string
       description: Target layout profile for mobile touch target and viewport heuristics.

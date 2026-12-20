@@ -164,7 +164,7 @@ Demo: [`examples/secret_provider_demo.py`](../../examples/secret_provider_demo.p
 
 ## 6. Multi-skill sessions, concurrency, and chains
 
-[`SkillContext`](../usage/skill_chaining.md#skillcontext--discovery-filters) provides multi-skill orchestration with built-in security and performance controls:
+[`SkillContext`](../usage/skill_context.md) provides multi-skill orchestration with built-in security and performance controls:
 
 - **Discovery and Taxonomy Filtering**: Filter available skills by `categories`, `allowed_shapes`, `allowed_tiers`, `allowed_targets`, or `tags`.
 - **Progressive Disclosure (`mode="brief"`)**: By default, `SkillContext` generates compact single-line summaries (`- **{name}** [{trust_tier}][{pkg_tier}:{shape}:{target}]: {short}`) consuming ~45 tokens per skill instead of injecting thousands of tokens of raw playbooks into the prompt.
@@ -187,7 +187,7 @@ Skills with `shape: middleware` are designed to sit between external data source
 2. **`security/prompt_injection_firewall`** — scan text before it enters the model context
 3. **`compliance/pii_masker`** — mask sensitive identifiers before data reaches model prompts or logs
 
-Compose with [`SkillContext`](../usage/skill_chaining.md) or explicit `execute()` calls at the trust boundary. See skill catalog pages for chaining examples (`gmail_handler`, `semantic_web_proxy`, `pii_masker`).
+Compose with [`SkillContext`](../usage/skill_context.md) or explicit `execute()` calls at the trust boundary. See skill catalog pages for chaining examples (`gmail_handler`, `semantic_web_proxy`, `pii_masker`).
 
 Instruction-only packs (markdown the agent reads, no `skill.py` execute) still affect agent behavior — apply the same provenance judgment as executable skills when the source is external.
 

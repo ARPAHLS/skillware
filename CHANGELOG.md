@@ -10,6 +10,7 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **Core (`SkillLoader`, `SkillContext`):** Added wire-schema adapters `SkillLoader.to_openai_responses_tool()`, `SkillLoader.to_mcp_tool()`, universal `SkillLoader.to_prompt()` (`to_ollama_prompt()` kept as alias), unified `SkillLoader.to_tool(bundle, provider)` dispatcher (wiring `"ollama"` to `to_openai_tool()` for native Ollama `tools=[...]`), public `SkillLoader.tool_name()`, `SkillContext.prompt` (`ollama_prompt` kept as alias), auto-healing sanitized tool-name resolution (`SkillContext.resolve_skill_id()` wired into `prepare()`, `execute()`, `aexecute()`, and `brief()` with fail-closed collision checks and canonical `skill_id` audit logging), full-registry CI adapter contract matrix in `tests/test_loader.py`, and centralized [`docs/usage/skill_context.md`](docs/usage/skill_context.md) guide ([#505](https://github.com/ARPAHLS/skillware/issues/505)).
 - **Skill (`defi/gas_estimator` v0.1.0):** Read-only EIP-1559 / legacy fee + capped gas-limit preview for `native_transfer`, `erc20_transfer`, and `uni_v2_swap` (tiers low/medium/high), operator RPC via `evm_config`, optional USD and address-book `to`, offline mock JSON-RPC fixtures ([#474](https://github.com/ARPAHLS/skillware/issues/474)).
 
 ### Changed
@@ -17,6 +18,8 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 - **Skill (`defi/evm_tx_handler` v0.4.0):** Fixed EIP-1559 gas calculation on Base/L2s and low-gas mainnet (`baseFeePerGas` + `max_priority_fee`, `maxFeePerGas >= maxPriorityFeePerGas` invariant, legacy `gasPrice` fallback), moved preference persistence to `~/.config/skillware/evm_tx_handler.yaml`, added `setup_check` diagnostics and structured `missing_config` RPC guidance with opt-in read-only `EVM_ALLOW_PUBLIC_RPC_FALLBACK`, added dynamic `native_symbol`/`native_decimals` multi-chain balances and `unsupported_swap_chain` guards, added rich `transfer` previews with `21,000`/`75,000` gas buffers, switched to exact-amount router approvals by default (with USDT zero-reset), `"pending"` nonces, pre-broadcast `estimate_gas` simulation (`simulation_reverted`), dynamic `0x...` ERC-20 resolution, and structured `manifest.yaml` `intent.properties` / `outputs` schema ([#521](https://github.com/ARPAHLS/skillware/issues/521)).
 
 ### Fixed
+
+- **Core (`SkillLoader`):** Deep-copied parameter schemas in `_normalize_tool_parameters()` so adapter calls never mutate `bundle["manifest"]`, and updated `to_gemini_tool()` to normalize JSON Schema union `type` lists, `oneOf`, and non-string `enum` values for Gemini Protobuf compatibility (plus quoted `"off"` in `skills/security/deceptive_ui_guard/manifest.yaml` to avoid YAML 1.1 boolean coercion) ([#505](https://github.com/ARPAHLS/skillware/issues/505)).
 
 ## [0.6.3] - 2026-11-29
 
