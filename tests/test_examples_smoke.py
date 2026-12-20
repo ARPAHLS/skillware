@@ -299,6 +299,18 @@ LOCAL_EXECUTE_SMOKE_SCRIPTS: List[Tuple[str, List[str]]] = [
             '"status": "success"',
         ],
     ),
+    (
+        "mcp_battle_training_demo.py",
+        [
+            "Exported MCP tool schema:",
+            "Discovered 2 MCP tools",
+            "Tool scan [list_ladders]: is_safe=True",
+            "Read-only list_ladders OK",
+            "Allowlist blocked mutating tool as expected:",
+            "Hash-chained audit log valid: True",
+            "MCP battle.training demo complete.",
+        ],
+    ),
 ]
 
 # Provider-dependent scripts that are deliberately excluded from CI smoke tests because
