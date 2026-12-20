@@ -27,7 +27,8 @@ def main() -> None:
 
     pdf_skill = skill_bundle["class"]()
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    claude_tool = SkillLoader.to_claude_tool(skill_bundle)
+    claude_tool = SkillLoader.to_claude_tool(skill_bundle, cache=True)
+    claude_system = SkillLoader.to_claude_system(skill_bundle, cache=True)
     tool_name = claude_tool["name"]
     model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-0")
 
@@ -44,7 +45,7 @@ def main() -> None:
         message = client.messages.create(
             model=model,
             max_tokens=1024,
-            system=skill_bundle["instructions"],
+            system=claude_system,
             messages=messages,
             tools=[claude_tool],
         )

@@ -417,3 +417,51 @@ def test_loader_single_skill_still_works_alongside_context():
         {"raw_text": "Test prompt for loader path.", "compression_aggression": "low"},
     )
     assert direct["compressed_text"] == via_ctx["compressed_text"]
+
+
+def test_multiturn_progressive_disclosure_preserves_prefix_and_audits(tmp_path):
+    from skillware import verify_audit_log
+
+    log_path = tmp_path / "cached_loop_audit.jsonl"
+    ctx = SkillContext(
+        skills=[FIREWALL, REWRITER],
+        mode="brief",
+        audit_log_path=log_path,
+    )
+    host_sys = "You are an enterprise security operations agent."
+
+    # Turn 1: cached tools + immutable Block 0 brief
+    t1_tools = ctx.tools("claude", cache=True, cache_ttl="1h")
+    t1_sys = ctx.system_blocks(host_sys, provider="claude", cache=True, cache_ttl="1h")
+    t1_fp = ctx.prefix_fingerprint(
+        host_sys, provider="claude", cache=True, cache_ttl="1h"
+    )
+    assert len(t1_tools) == 2
+    assert "cache_control" not in t1_tools[0]
+    assert t1_tools[1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+    # Model picks sanitized tool name -> Turn 2 unlocks directive in Block 1 and executes
+    selected_tool = t1_tools[1]["name"]
+    t2_sys = ctx.system_blocks(
+        host_sys,
+        provider="claude",
+        cache=True,
+        cache_ttl="1h",
+        unlocked_skills=[selected_tool],
+    )
+    assert t2_sys[0] == t1_sys[0]  # Turn 1 Block 0 unchanged
+    assert len(t2_sys) == 2 and "## optimization/prompt_rewriter" in t2_sys[1]["text"]
+
+    result = ctx.execute(
+        selected_tool,
+        {
+            "raw_text": "Please summarize this repetitive enterprise security policy.",
+            "compression_aggression": "low",
+        },
+    )
+    assert "compressed_text" in result
+    assert (
+        ctx.prefix_fingerprint(host_sys, provider="claude", cache=True, cache_ttl="1h")
+        == t1_fp
+    )
+    assert verify_audit_log(log_path) is True

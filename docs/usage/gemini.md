@@ -143,6 +143,29 @@ response = client.models.generate_content(
 )
 ```
 
+## Prompt caching (Implicit & Explicit)
+
+- **Implicit Caching (zero-config):** Gemini automatically caches identical leading prefixes. `SkillContext` emits canonical, cross-worker deterministic tool schemas (`ctx.tools("gemini", cache=True)` is a safe no-op) and progressive-disclosure-safe system blocks (`ctx.system_blocks(host_sys, provider="gemini", unlocked_skills=[...])`) so Turn 1's prefix stays warm on Turn 2..N.
+- **Explicit Context Caching (`google-genai`):** For guaranteed TTL retention on large static toolsets, pass `ctx.tools("gemini")` and `ctx.merge_system(host_sys)` into `client.caches.create(...)`:
+
+```python
+from google.genai import types
+from skillware import SkillContext
+
+ctx = SkillContext(categories=["finance", "compliance"], mode="brief")
+cache = client.caches.create(
+    model="gemini-3.5-flash",
+    config=types.CreateCachedContentConfig(
+        tools=ctx.tools("gemini"),
+        system_instruction=ctx.merge_system("You are a bounded compliance agent."),
+        ttl="3600s",
+    ),
+)
+# Reference cached_content=cache.name in subsequent GenerateContentConfig calls
+```
+
+See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).
+
 ## Related documents
 
 - [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)

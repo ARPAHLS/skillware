@@ -123,3 +123,5 @@ For more than one tool, use [`SkillContext`](skill_context.md):
 | **Dispatch** | `skill.execute(args)` | `ctx.execute(tool_name_or_id, args)` |
 
 See [SkillContext reference](skill_context.md) and [Skill chaining](skill_chaining.md). Runnable prompt-mode reference: [`examples/ollama_skills_test.py`](../../examples/ollama_skills_test.py).
+
+**Local KV-cache prefix reuse:** `SkillContext` emits canonical, cross-worker deterministic `ctx.tools("ollama", cache=True)` and `ctx.prompt` outputs, and `ctx.system_blocks(host_sys, provider="ollama", unlocked_skills=[...])` keeps the Turn 1 system prefix untouched on Turn 2 so Ollama's KV-cache reuses the prefill instead of recomputing it. See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).

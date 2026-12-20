@@ -46,7 +46,7 @@ Project-wide role and anatomy terms live in the [glossary](../glossary.md). This
 - **`prepare()`:** a host-side lazy load that returns `prep.directive`, `prep.manifest`, and `prep.bundle`; it does not change the model system prompt.
 - **`context` execute parameter:** session state accepted by a skill's own `execute(params)` contract; it is unrelated to the `SkillContext` host object.
 
-> **Progressive disclosure:** `prepare()` loads the Directive for the host, but it does not inject it into the model prompt. After tool selection, the host must add `prep.directive` to the next model turn, or use `mode="directives"` before the loop. `execute()` auto-prepares and validates skill parameters, but does not inject prompt text.
+> **Progressive disclosure:** `prepare()` loads the Directive for the host, but it does not inject it into the model prompt. After tool selection, pass `unlocked_skills=[tool_call_name]` into `ctx.system_blocks(host_system, provider=..., cache=True, unlocked_skills=[...])` (keeping Turn 1's Block 0 prefix cache intact) or append `prep.directive` manually on the next turn. `execute()` auto-prepares and validates skill parameters, but does not inject prompt text. See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).
 
 **Non-goals:** This section does not classify skills in their manifests (see RFC 002) or change the catalog **Usage Examples** format. Catalog examples remain single-skill examples with full instructions.
 

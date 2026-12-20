@@ -85,7 +85,7 @@ result = ctx.execute(tool_call.name, arguments)  # auto-resolves, prepares, and 
 | `bundle["instructions"]` in system | `ctx.merge_system()` — brief, directives, or empty (`tools_only`) |
 | New instance per call (typical) | Reused instances on one `ctx` |
 
-**Progressive disclosure:** call `ctx.prepare(tool_name_or_id)` when the model selects a tool if you need the full Directive in context before filling parameters. See [SkillContext reference](skill_context.md#context-modes--progressive-disclosure).
+**Progressive disclosure & prompt caching:** call `ctx.prepare(tool_name_or_id)` when the model selects a tool if you need the full Directive in context, or use `ctx.system_blocks(host_system, provider=..., cache=True, unlocked_skills=[tool_name_or_id])` alongside `ctx.tools(provider, cache=True)` so Turn 2 directives append as a separate trailing block without invalidating Turn 1's prefix cache. See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).
 
 **Prompt-mode fallback:** use `ctx.prompt` (alias: `ctx.ollama_prompt`) for models without native tool calling; for native Ollama `tools=[...]`, use `ctx.tools("ollama")` ([ollama.md](ollama.md)).
 
@@ -119,6 +119,7 @@ ctx_safe = SkillContext(allow_hardware_execution=False)
 
 | Pattern | Script |
 | :--- | :--- |
+| Stateless prompt caching (offline multi-provider) | [`prompt_caching_demo.py`](../../examples/prompt_caching_demo.py) |
 | `SkillContext` + optional Gemini loop | [`skill_context_gemini_loop.py`](../../examples/skill_context_gemini_loop.py) |
 | Async tool loop + `SkillContext.aexecute` | [`async_tool_loop.py`](../../examples/async_tool_loop.py) |
 | Named chain (`run_chain`, local) | [`sanitize_input_chain_demo.py`](../../examples/sanitize_input_chain_demo.py) |

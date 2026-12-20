@@ -305,3 +305,361 @@ def test_skill_context_hardware_safety_warning(tmp_path, monkeypatch):
             if issubclass(w.category, SkillwareHardwareSafetyWarning)
         ]
         assert len(hw_warnings) == 0
+
+
+# --- Stateless prompt-caching primitives & cross-worker determinism (#506) ---
+
+
+def test_skill_context_deterministic_skill_ordering():
+    import json
+
+    ordered = [
+        "optimization/prompt_rewriter",
+        "monitoring/token_limiter",
+        "security/prompt_injection_firewall",
+    ]
+    ctx_list = SkillContext(skills=ordered)
+    assert ctx_list.skill_ids == ordered
+
+    # Duplicates in ordered sequence are deduplicated preserving first-seen order
+    ctx_dedup = SkillContext(
+        skills=[
+            "optimization/prompt_rewriter",
+            "monitoring/token_limiter",
+            "optimization/prompt_rewriter",
+        ]
+    )
+    assert ctx_dedup.skill_ids == [
+        "optimization/prompt_rewriter",
+        "monitoring/token_limiter",
+    ]
+
+    # Unordered sets / frozensets sort deterministically
+    ctx_set = SkillContext(skills=set(ordered))
+    ctx_fset = SkillContext(skills=frozenset(ordered))
+    assert ctx_set.skill_ids == sorted(ordered)
+    assert ctx_fset.skill_ids == sorted(ordered)
+    assert json.dumps(ctx_set.tools("openai")) == json.dumps(ctx_fset.tools("openai"))
+    assert ctx_set.prefix_fingerprint(
+        "Host", provider="openai"
+    ) == ctx_fset.prefix_fingerprint("Host", provider="openai")
+
+    # Bare string passed to skills= is treated as one ID, not iterated as chars
+    ctx_str = SkillContext(skills="optimization/prompt_rewriter")
+    assert ctx_str.skill_ids == ["optimization/prompt_rewriter"]
+
+
+def test_skill_context_tools_claude_single_breakpoint_across_many_skills():
+    skills = [
+        "compliance/tos_evaluator",
+        "dev_tools/issue_resolver",
+        "finance/wallet_screening",
+        "monitoring/token_limiter",
+        "optimization/prompt_rewriter",
+        "security/prompt_injection_firewall",
+    ]
+    ctx = SkillContext(skills=skills, check_requirements=False)
+    assert len(ctx.skill_ids) == 6
+
+    plain = ctx.tools("claude")
+    assert all("cache_control" not in t for t in plain)
+
+    cached = ctx.tools("claude", cache=True)
+    assert len(cached) == 6
+    assert all("cache_control" not in t for t in cached[:-1])
+    assert cached[-1]["cache_control"] == {"type": "ephemeral"}
+
+    cached_1h = ctx.tools("claude", cache=True, cache_ttl="1h")
+    assert all("cache_control" not in t for t in cached_1h[:-1])
+    assert cached_1h[-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+    # Empty context returns [] without crashing
+    assert SkillContext(skills=[]).tools("claude", cache=True) == []
+
+
+def test_skill_context_tools_bedrock_and_uniform_provider_cache_noop():
+    skills = [
+        "compliance/tos_evaluator",
+        "dev_tools/issue_resolver",
+        "finance/wallet_screening",
+        "monitoring/token_limiter",
+        "optimization/prompt_rewriter",
+        "security/prompt_injection_firewall",
+    ]
+    ctx = SkillContext(skills=skills, check_requirements=False)
+
+    bedrock_plain = ctx.tools("bedrock")
+    assert len(bedrock_plain) == 6
+    assert all("toolSpec" in t for t in bedrock_plain)
+
+    bedrock_cached = ctx.tools("bedrock", cache=True)
+    assert len(bedrock_cached) == 7
+    assert bedrock_cached[-1] == {"cachePoint": {"type": "default"}}
+
+    bedrock_cached_1h = ctx.tools("bedrock", cache=True, cache_ttl="1h")
+    assert len(bedrock_cached_1h) == 7
+    assert bedrock_cached_1h[-1] == {"cachePoint": {"type": "default", "ttl": "1h"}}
+
+    assert SkillContext(skills=[]).tools("bedrock", cache=True) == []
+
+    # All other providers accept cache=True as a safe no-op
+    for provider in ("openai", "openai_responses", "deepseek", "ollama", "mcp"):
+        assert ctx.tools(provider, cache=True) == ctx.tools(provider)
+
+    # Fail closed on cache=False with cache_ttl across every provider
+    for provider in (
+        "claude",
+        "bedrock",
+        "openai",
+        "openai_responses",
+        "deepseek",
+        "ollama",
+        "mcp",
+        "gemini",
+    ):
+        with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+            ctx.tools(provider, cache=False, cache_ttl="1h")
+
+
+def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
+    ctx = SkillContext(
+        skills=[
+            "security/prompt_injection_firewall",
+            "optimization/prompt_rewriter",
+        ],
+        mode="brief",
+    )
+    host_sys = "You are a bounded operations assistant."
+
+    # 1. Claude: Block 0 is byte-identical before and after progressive disclosure
+    t1_claude = ctx.system_blocks(host_sys, provider="claude", cache=True)
+    assert len(t1_claude) == 1
+    assert t1_claude[0]["type"] == "text"
+    assert t1_claude[0]["cache_control"] == {"type": "ephemeral"}
+
+    # Pass sanitized tool name (auto-healed) and duplicate canonical ID
+    t2_claude = ctx.system_blocks(
+        host_sys,
+        provider="claude",
+        cache=True,
+        unlocked_skills=[
+            "optimization_prompt_rewriter",
+            "optimization/prompt_rewriter",
+        ],
+    )
+    assert len(t2_claude) == 2
+    assert t2_claude[0] == t1_claude[0]  # 100% cache hit on Block 0
+    assert "cache_control" not in t2_claude[1]
+    assert t2_claude[1]["text"].count("## optimization/prompt_rewriter") == 1
+    # Lazy loading preserved: skill.py still not imported
+    assert ctx._bundles["optimization/prompt_rewriter"]["class"] is None
+
+    # Optional cache_unlocked=True adds a 2nd breakpoint on Block 1
+    t2_claude_both = ctx.system_blocks(
+        host_sys,
+        provider="claude",
+        cache=True,
+        cache_ttl="1h",
+        unlocked_skills=["optimization_prompt_rewriter"],
+        cache_unlocked=True,
+    )
+    assert t2_claude_both[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert t2_claude_both[1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+    # 2. Bedrock: Block 0 + cachePoint preserved byte-identically
+    t1_bedrock = ctx.system_blocks(host_sys, provider="bedrock", cache=True)
+    assert t1_bedrock == [
+        {"text": t1_claude[0]["text"]},
+        {"cachePoint": {"type": "default"}},
+    ]
+    t2_bedrock = ctx.system_blocks(
+        host_sys,
+        provider="bedrock",
+        cache=True,
+        unlocked_skills=["optimization_prompt_rewriter"],
+    )
+    assert t2_bedrock[:2] == t1_bedrock
+    assert len(t2_bedrock) == 3 and "text" in t2_bedrock[2]
+
+    t2_bedrock_both = ctx.system_blocks(
+        host_sys,
+        provider="bedrock",
+        cache=True,
+        cache_ttl="1h",
+        unlocked_skills=["optimization_prompt_rewriter"],
+        cache_unlocked=True,
+    )
+    assert t2_bedrock_both[1] == {"cachePoint": {"type": "default", "ttl": "1h"}}
+    assert t2_bedrock_both[3] == {"cachePoint": {"type": "default", "ttl": "1h"}}
+
+    # 3. OpenAI-compatible providers
+    for prov in ("openai", "openai_responses", "deepseek", "ollama"):
+        t1_oai = ctx.system_blocks(host_sys, provider=prov, cache=True)
+        t2_oai = ctx.system_blocks(
+            host_sys,
+            provider=prov,
+            cache=True,
+            unlocked_skills=["optimization_prompt_rewriter"],
+        )
+        assert len(t1_oai) == 1 and t1_oai[0]["role"] == "system"
+        assert len(t2_oai) == 2 and t2_oai[0] == t1_oai[0]
+        assert t2_oai[1]["role"] == "system"
+
+    # 4. Gemini
+    t1_gem = ctx.system_blocks(host_sys, provider="gemini", cache=True)
+    t2_gem = ctx.system_blocks(
+        host_sys,
+        provider="gemini",
+        cache=True,
+        unlocked_skills=["optimization_prompt_rewriter"],
+    )
+    assert t1_gem == [{"text": t1_claude[0]["text"]}]
+    assert len(t2_gem) == 2 and t2_gem[0] == t1_gem[0]
+
+    # 5. Even if prepare() dynamically loads an unlisted skill, Block 0 stays frozen
+    fp_before = ctx.prefix_fingerprint(host_sys, provider="claude", cache=True)
+    ctx.prepare("monitoring/token_limiter")
+    t3_claude = ctx.system_blocks(
+        host_sys,
+        provider="claude",
+        cache=True,
+        unlocked_skills=["monitoring/token_limiter"],
+    )
+    assert t3_claude[0] == t1_claude[0]
+    assert ctx.prefix_fingerprint(host_sys, provider="claude", cache=True) == fp_before
+
+    # 6. Fail-closed validation
+    with pytest.raises(ValueError, match="cache_unlocked requires cache=True"):
+        ctx.system_blocks(host_sys, provider="claude", cache=False, cache_unlocked=True)
+    with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+        ctx.system_blocks(host_sys, provider="claude", cache=False, cache_ttl="1h")
+    with pytest.raises(ValueError, match="does not use system_blocks"):
+        ctx.system_blocks(host_sys, provider="mcp")
+
+
+def test_skill_context_prefix_fingerprint_all_providers():
+    ctx = SkillContext(
+        skills=["security/prompt_injection_firewall", "optimization/prompt_rewriter"],
+        mode="brief",
+    )
+    seen = {}
+    for provider in (
+        "claude",
+        "bedrock",
+        "openai",
+        "openai_responses",
+        "deepseek",
+        "ollama",
+        "gemini",
+        "mcp",
+    ):
+        fp = ctx.prefix_fingerprint("Host system", provider=provider)
+        assert fp.startswith("sha256:") and len(fp) == 71
+        assert fp == ctx.prefix_fingerprint("Host system", provider=provider)
+        seen[provider] = fp
+
+    # Changing system prompt or cache flag changes fingerprint cleanly
+    assert ctx.prefix_fingerprint("Host system", provider="claude") != (
+        ctx.prefix_fingerprint("Different system", provider="claude")
+    )
+    assert ctx.prefix_fingerprint("Host system", provider="claude", cache=False) != (
+        ctx.prefix_fingerprint("Host system", provider="claude", cache=True)
+    )
+    assert ctx.prefix_fingerprint(
+        "Host system", provider="claude", cache=True, cache_ttl="5m"
+    ) != ctx.prefix_fingerprint(
+        "Host system", provider="claude", cache=True, cache_ttl="1h"
+    )
+    assert seen["claude"] != seen["openai"]
+
+
+def test_cross_process_pythonhashseed_prefix_determinism():
+    import os
+    import subprocess
+    import sys
+
+    snippet = (
+        "import json\n"
+        "from skillware import SkillContext\n"
+        "ctx = SkillContext(\n"
+        "    skills={\n"
+        "        'security/prompt_injection_firewall',\n"
+        "        'optimization/prompt_rewriter',\n"
+        "        'monitoring/token_limiter',\n"
+        "    },\n"
+        "    mode='brief',\n"
+        ")\n"
+        "out = {\n"
+        "    'ids': ctx.skill_ids,\n"
+        "    'openai_tools': json.dumps(ctx.tools('openai', cache=True)),\n"
+        "    'claude_tools': json.dumps(ctx.tools('claude', cache=True, cache_ttl='1h')),\n"
+        "    'bedrock_tools': json.dumps(ctx.tools('bedrock', cache=True)),\n"
+        "    'claude_sys': json.dumps(\n"
+        "        ctx.system_blocks(\n"
+        "            'Host',\n"
+        "            provider='claude',\n"
+        "            cache=True,\n"
+        "            unlocked_skills={\n"
+        "                'optimization_prompt_rewriter',\n"
+        "                'monitoring_token_limiter',\n"
+        "            },\n"
+        "        )\n"
+        "    ),\n"
+        "    'prompt': ctx.prompt,\n"
+        "    'fp_openai': ctx.prefix_fingerprint('Host', provider='openai'),\n"
+        "    'fp_gemini': ctx.prefix_fingerprint('Host', provider='gemini'),\n"
+        "}\n"
+        "print(json.dumps(out, sort_keys=True))\n"
+    )
+
+    outputs = []
+    for seed in ("1", "424242"):
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = seed
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+        outputs.append(proc.stdout)
+
+    assert outputs[0] == outputs[1]
+
+
+def test_prompt_caching_edge_cases_gemini_strict_and_empty_blocks():
+    ctx = SkillContext(
+        skills=["optimization/prompt_rewriter"],
+        mode="tools_only",
+    )
+    # Empty system + tools_only -> [] when no unlocked skills, [Block 1] when unlocked
+    assert ctx.system_blocks("", provider="claude", cache=True) == []
+    unlocked_only = ctx.system_blocks(
+        "",
+        provider="claude",
+        cache=True,
+        unlocked_skills=["optimization_prompt_rewriter"],
+    )
+    assert len(unlocked_only) == 1
+    assert "cache_control" not in unlocked_only[0]
+
+    # openai_responses strict=True forwards cleanly through tools() and prefix_fingerprint()
+    strict_tools = ctx.tools("openai_responses", cache=True, strict=True)
+    assert strict_tools[0]["strict"] is True
+    assert ctx.prefix_fingerprint(
+        "Host", provider="openai_responses", strict=True
+    ) != ctx.prefix_fingerprint("Host", provider="openai_responses", strict=False)
+
+    # Non-string cache_ttl and unknown unlocked skill fail closed
+    with pytest.raises(ValueError, match="non-empty string"):
+        ctx.tools("claude", cache=True, cache_ttl=True)  # type: ignore[arg-type]
+    with pytest.raises(FileNotFoundError):
+        ctx.system_blocks("Host", unlocked_skills=["nonexistent/missing_skill"])
+
+    # Gemini tools(..., cache=True) works when google-genai is installed
+    pytest.importorskip("google.genai")
+    gem_tools = ctx.tools("gemini", cache=True)
+    assert len(gem_tools) == 1
+    assert gem_tools[0].function_declarations[0].name == "optimization_prompt_rewriter"
+

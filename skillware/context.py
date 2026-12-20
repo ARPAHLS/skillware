@@ -7,12 +7,24 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 import warnings
 
-from skillware.audit import AuditDispatcher
+from skillware.audit import AuditDispatcher, _canonical_json
 
 from skillware.core.discovery import (
     SkillRoot,
@@ -20,11 +32,22 @@ from skillware.core.discovery import (
     get_skill_roots,
     list_registry_skill_ids,
 )
+from skillware.core.integrity import DIGEST_PREFIX
 from skillware.core.loader import SkillLoader
 from skillware.core.manifest_schema import SkillwareHardwareSafetyWarning
 from skillware.core.secrets import SecretProvider, coerce_secret_provider
 
 ContextMode = str  # brief | tools_only | directives
+
+SYSTEM_BLOCK_PROVIDERS: Tuple[str, ...] = (
+    "claude",
+    "bedrock",
+    "openai",
+    "openai_responses",
+    "deepseek",
+    "ollama",
+    "gemini",
+)
 
 
 @dataclass(frozen=True)
@@ -76,7 +99,7 @@ def _root_matches_filter(
 def _discover_skill_ids(
     *,
     skill: Optional[str],
-    skills: Optional[Sequence[str]],
+    skills: Optional[Iterable[str]],
     categories: Optional[Sequence[str]],
     roots: Optional[Union[str, Path, Sequence[Union[str, Path]]]],
     exclude_roots: Optional[Sequence[str]],
@@ -94,7 +117,12 @@ def _discover_skill_ids(
         return [sid], warnings_list, {sid: "unknown"}
 
     if skills is not None:
-        ids = [str(s).strip() for s in skills if str(s).strip()]
+        raw_items: Iterable[str] = [skills] if isinstance(skills, str) else skills
+        cleaned = [str(s).strip() for s in raw_items if str(s).strip()]
+        if isinstance(skills, (set, frozenset)):
+            ids = sorted(set(cleaned))
+        else:
+            ids = list(dict.fromkeys(cleaned))
         return ids, warnings_list, {sid: "unknown" for sid in ids}
 
     category_set = _normalize_categories(categories)
@@ -166,7 +194,7 @@ class SkillContext:
         self,
         *,
         skill: Optional[str] = None,
-        skills: Optional[Sequence[str]] = None,
+        skills: Optional[Iterable[str]] = None,
         categories: Optional[Sequence[str]] = None,
         allowed_shapes: Optional[Sequence[str]] = None,
         allowed_tiers: Optional[Sequence[str]] = None,
@@ -223,6 +251,7 @@ class SkillContext:
         self._instances: Dict[str, Any] = {}
         self._tool_name_to_id: Dict[str, str] = {}
         self._tool_name_collisions: Dict[str, List[str]] = {}
+        self._base_skill_ids: Tuple[str, ...] = ()
         self._load_bundles()
 
     def _register_tool_name(self, skill_id: str, bundle: Mapping[str, Any]) -> None:
@@ -322,6 +351,7 @@ class SkillContext:
                 self.warnings.append(f"Skipped {skill_id!r}: {exc}")
 
         self.skill_ids = [sid for sid in self.skill_ids if sid in self._bundles]
+        self._base_skill_ids = tuple(self.skill_ids)
 
     def brief(self, skill_id: str) -> str:
         resolved_id = self.resolve_skill_id(skill_id)
@@ -335,12 +365,12 @@ class SkillContext:
         tier = self._tier_by_id.get(resolved_id, "unknown")
         return _brief_line(resolved_id, bundle, tier)
 
-    def _system_append(self) -> str:
+    def _system_append_for_ids(self, skill_ids: Sequence[str]) -> str:
         if self.mode == "tools_only":
             return ""
         if self.mode == "directives":
             parts: List[str] = []
-            for skill_id in self.skill_ids:
+            for skill_id in skill_ids:
                 instructions = str(
                     self._bundles[skill_id].get("instructions") or ""
                 ).strip()
@@ -348,24 +378,246 @@ class SkillContext:
                     parts.append(f"## {skill_id}\n{instructions}")
             return ("\n\n".join(parts) + "\n") if parts else ""
         lines = ["## Skill registry (brief)"]
-        for skill_id in self.skill_ids:
+        for skill_id in skill_ids:
             lines.append(self.brief(skill_id))
         return "\n".join(lines) + "\n"
 
-    def merge_system(self, system: str) -> str:
-        append = self._system_append()
+    def _system_append(self) -> str:
+        return self._system_append_for_ids(self.skill_ids)
+
+    def _merge_system_for_ids(self, system: str, skill_ids: Sequence[str]) -> str:
+        append = self._system_append_for_ids(skill_ids)
         if not append.strip():
             return system
         if not system:
             return append.strip()
         return system.rstrip() + "\n\n" + append
 
-    def tools(self, provider: str, **kwargs: Any) -> List[Any]:
-        SkillLoader._normalize_tool_provider(provider)
-        return [
-            SkillLoader.to_tool(self._bundles[skill_id], provider, **kwargs)
-            for skill_id in self.skill_ids
+    def merge_system(self, system: str) -> str:
+        return self._merge_system_for_ids(system, self.skill_ids)
+
+    def _build_tools_for_ids(
+        self,
+        skill_ids: Sequence[str],
+        provider_key: str,
+        *,
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+        **kwargs: Any,
+    ) -> List[Any]:
+        tools_list = [
+            SkillLoader.to_tool(
+                self._bundles[skill_id], provider_key, cache=False, **kwargs
+            )
+            for skill_id in skill_ids
         ]
+        if cache and tools_list:
+            if provider_key == "claude":
+                tools_list[-1]["cache_control"] = SkillLoader._claude_cache_control(
+                    cache_ttl
+                )
+            elif provider_key == "bedrock":
+                tools_list.append(SkillLoader._bedrock_cache_point(cache_ttl))
+        return tools_list
+
+    def tools(
+        self,
+        provider: str,
+        *,
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+        **kwargs: Any,
+    ) -> List[Any]:
+        """
+        Return provider-formatted tool schemas for all loaded skills.
+
+        When ``cache=True``:
+        - ``claude`` attaches a single ``cache_control`` breakpoint on the final
+          tool (``tools[-1]``), keeping breakpoint usage at 1 regardless of skill count.
+        - ``bedrock`` appends a single trailing ``{"cachePoint": ...}`` entry.
+        - All other providers safely accept ``cache=True`` as a no-op (relying on
+          deterministic prefix ordering).
+
+        Passing ``cache_ttl`` with ``cache=False`` raises ``ValueError``.
+        """
+        provider_key = SkillLoader._normalize_tool_provider(provider)
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
+        return self._build_tools_for_ids(
+            self.skill_ids, provider_key, cache=cache, cache_ttl=ttl, **kwargs
+        )
+
+    def _get_directive(self, skill_id: str) -> Tuple[str, str]:
+        """Resolve a skill ID or sanitized tool name and return (skill_id, directive)."""
+        resolved_id = self.resolve_skill_id(skill_id)
+        bundle = self._bundles.get(resolved_id)
+        if bundle is None:
+            bundle = SkillLoader.load_skill(
+                resolved_id,
+                check_requirements=self._check_requirements,
+                execute_module=False,
+            )
+        directive = str(bundle.get("instructions") or "").strip()
+        return resolved_id, directive
+
+    def system_blocks(
+        self,
+        system: str = "",
+        *,
+        provider: str = "claude",
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+        unlocked_skills: Optional[Iterable[str]] = None,
+        cache_unlocked: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """
+        Build progressive-disclosure-safe system blocks for multi-turn loops.
+
+        - **Block 0 (Immutable Base Prefix):** ``merge_system(system)`` computed from
+          the initial context skill list so Turn 1's cached prefix never mutates when
+          directives are unlocked on Turn 2..N.
+        - **Block 1 (Unlocked Directives):** Optional trailing block/message containing
+          ``instructions.md`` directives for ``unlocked_skills`` (accepts canonical
+          registry IDs or provider-sanitized tool names).
+
+        Provider shapes:
+        - ``claude``: ``[{"type": "text", "text": ..., "cache_control": ...}, ...]``
+        - ``bedrock``: ``[{"text": ...}, {"cachePoint": ...}, ...]``
+        - ``gemini``: ``[{"text": ...}, ...]``
+        - ``openai``, ``openai_responses``, ``deepseek``, ``ollama``:
+          ``[{"role": "system", "content": ...}, ...]``
+        """
+        provider_key = SkillLoader._normalize_tool_provider(provider)
+        if provider_key not in SYSTEM_BLOCK_PROVIDERS:
+            raise ValueError(
+                f"Provider {provider!r} does not use system_blocks; choose "
+                + ", ".join(SYSTEM_BLOCK_PROVIDERS)
+            )
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
+        if cache_unlocked and not cache:
+            raise ValueError("cache_unlocked requires cache=True")
+
+        base_text = self._merge_system_for_ids(system, self._base_skill_ids).strip()
+
+        unlocked_text = ""
+        if unlocked_skills is not None:
+            raw_unlocked: Iterable[str] = (
+                [unlocked_skills]
+                if isinstance(unlocked_skills, str)
+                else unlocked_skills
+            )
+            cleaned_unlocked = [
+                str(item).strip() for item in raw_unlocked if str(item).strip()
+            ]
+            resolved_ids = [self.resolve_skill_id(item) for item in cleaned_unlocked]
+            if isinstance(unlocked_skills, (set, frozenset)):
+                ordered_ids = sorted(set(resolved_ids))
+            else:
+                ordered_ids = list(dict.fromkeys(resolved_ids))
+
+            parts: List[str] = []
+            for sid in ordered_ids:
+                canonical_id, directive = self._get_directive(sid)
+                if directive:
+                    parts.append(f"## {canonical_id}\n{directive}")
+            unlocked_text = "\n\n".join(parts)
+
+        blocks: List[Dict[str, Any]] = []
+        if provider_key == "claude":
+            if base_text:
+                block0: Dict[str, Any] = {"type": "text", "text": base_text}
+                if cache:
+                    block0["cache_control"] = SkillLoader._claude_cache_control(ttl)
+                blocks.append(block0)
+            if unlocked_text:
+                block1: Dict[str, Any] = {"type": "text", "text": unlocked_text}
+                if cache and cache_unlocked:
+                    block1["cache_control"] = SkillLoader._claude_cache_control(ttl)
+                blocks.append(block1)
+            return blocks
+
+        if provider_key == "bedrock":
+            if base_text:
+                blocks.append({"text": base_text})
+                if cache:
+                    blocks.append(SkillLoader._bedrock_cache_point(ttl))
+            if unlocked_text:
+                blocks.append({"text": unlocked_text})
+                if cache and cache_unlocked:
+                    blocks.append(SkillLoader._bedrock_cache_point(ttl))
+            return blocks
+
+        if provider_key == "gemini":
+            if base_text:
+                blocks.append({"text": base_text})
+            if unlocked_text:
+                blocks.append({"text": unlocked_text})
+            return blocks
+
+        # openai, openai_responses, deepseek, ollama
+        if base_text:
+            blocks.append({"role": "system", "content": base_text})
+        if unlocked_text:
+            blocks.append({"role": "system", "content": unlocked_text})
+        return blocks
+
+    def prefix_fingerprint(
+        self,
+        system: str = "",
+        *,
+        provider: str = "claude",
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+        **kwargs: Any,
+    ) -> str:
+        """
+        Return a deterministic ``sha256:<hex>`` fingerprint of the immutable
+        Turn 1 prefix (base tools + base system block) for ``provider``.
+
+        Uses Skillware's canonical JSON serialization and ``sha256:`` digest
+        convention (zero external SDK dependencies, even for ``gemini``). Useful
+        as a multi-tenant shard suffix (e.g. OpenAI ``prompt_cache_key``) and as
+        a CI regression check confirming Turn 2 progressive disclosure never
+        mutates the cached prefix.
+        """
+        provider_key = SkillLoader._normalize_tool_provider(provider)
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
+
+        if provider_key == "gemini":
+            tools_payload: Any = [
+                SkillLoader._gemini_function_declaration_dict(self._bundles[sid])
+                for sid in self._base_skill_ids
+            ]
+        else:
+            tools_payload = self._build_tools_for_ids(
+                self._base_skill_ids,
+                provider_key,
+                cache=cache,
+                cache_ttl=ttl,
+                **kwargs,
+            )
+
+        if provider_key == "mcp":
+            system_payload: Any = self._merge_system_for_ids(
+                system, self._base_skill_ids
+            ).strip()
+        else:
+            system_payload = self.system_blocks(
+                system,
+                provider=provider_key,
+                cache=cache,
+                cache_ttl=ttl,
+            )
+
+        canonical = _canonical_json(
+            {
+                "mode": self.mode,
+                "provider": provider_key,
+                "system": system_payload,
+                "tools": tools_payload,
+            }
+        )
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        return f"{DIGEST_PREFIX}{digest}"
 
     @property
     def prompt(self) -> str:

@@ -31,7 +31,7 @@ result = ctx.execute(tool_call.name, tool_call_args)
 | Parameter | Type | Behavior |
 | :--- | :--- | :--- |
 | `skill` | `Optional[str]` | Load one explicit registry ID (e.g. `"office/pdf_form_filler"`). |
-| `skills` | `Optional[Sequence[str]]` | Load an explicit list of skill IDs. |
+| `skills` | `Optional[Iterable[str]]` | Load an explicit collection of skill IDs (preserves order for lists/tuples and deduplicates; sorts unordered `set`/`frozenset` deterministically). |
 | `categories` | `Optional[Sequence[str]]` | Keep only skills whose top-level category matches (e.g. `["finance", "compliance"]`). |
 | `roots` | `str \| Path \| Sequence[...]` | Restrict to named tiers (`"bundled"`, `"project"`, `"external"`, `"override"`) or explicit filesystem paths. |
 | `exclude_roots` | `Optional[Sequence[str]]` | Exclude specific root tiers (e.g. `["external"]`). |
@@ -90,6 +90,59 @@ prep = ctx.prepare("office_pdf_form_filler")
 ```
 
 `prepare()` returns the Directive to the host; it does **not** mutate your system prompt automatically. Calling `prepare()` on a skill outside the initial filter list dynamically loads and registers it (including its sanitized tool name).
+
+---
+
+## Stateless prompt caching
+
+Skillware keeps cache lifecycle, TTL policy, message-history breakpoints, and telemetry in the host, while solving the three prefix-caching problems only `SkillLoader` and `SkillContext` can solve:
+
+1. **Always-on cross-worker prefix determinism:** `_discover_skill_ids()` sorts discovered roots and unordered `set`/`frozenset` inputs deterministically (while preserving order for `list`/`tuple`), and `_normalize_tool_parameters()` recursively canonicalizes dict key ordering. Automatic prefix caches (OpenAI, DeepSeek, Gemini Implicit Caching, vLLM/SGLang, Ollama KV-cache) stay byte-identical across workers (`PYTHONHASHSEED`) and restarts.
+2. **Opt-in single-breakpoint tool caching (`cache=True`):**
+   - `ctx.tools("claude", cache=True, cache_ttl="1h")` attaches `cache_control` **only on `tools[-1]`** — using 1 of Anthropic's 4 breakpoints even when 30+ skills are loaded.
+   - `ctx.tools("bedrock", cache=True)` appends a single trailing `{"cachePoint": {"type": "default"}}` (omitting `ttl` unless `cache_ttl` is set, keeping Amazon Nova models compatible).
+   - `ctx.tools(provider, cache=True)` is a safe no-op on `"openai"`, `"openai_responses"`, `"deepseek"`, `"gemini"`, `"ollama"`, and `"mcp"`.
+   - Passing `cache_ttl` with `cache=False` (or `cache_unlocked=True` with `cache=False`) fails closed with `ValueError`.
+3. **Progressive-disclosure-safe `system_blocks()`:** Mutating your Turn 1 system string on Turn 2 to insert an unlocked Directive invalidates the Turn 1 prefix cache on every provider. `system_blocks()` isolates Block 0 (immutable Turn 1 base prefix) from Block 1 (trailing unlocked directives):
+
+```python
+from skillware import SkillContext
+
+ctx = SkillContext(categories=["security", "optimization"], mode="brief")
+host_sys = "You are a bounded operations agent."
+
+# Turn 1: cached tools (1 breakpoint) + immutable Block 0 (1 breakpoint)
+tools = ctx.tools("claude", cache=True, cache_ttl="1h")
+sys_t1 = ctx.system_blocks(host_sys, provider="claude", cache=True, cache_ttl="1h")
+fp_t1 = ctx.prefix_fingerprint(host_sys, provider="claude", cache=True, cache_ttl="1h")
+
+# Turn 2: model selects a tool -> unlock directive in Block 1 without touching Block 0
+sys_t2 = ctx.system_blocks(
+    host_sys,
+    provider="claude",
+    cache=True,
+    cache_ttl="1h",
+    unlocked_skills=["optimization_prompt_rewriter"],  # canonical ID or sanitized tool name
+    cache_unlocked=False,  # set True on long loops (uses 1 extra breakpoint -> 3/4 total)
+)
+assert sys_t2[0] == sys_t1[0]  # 100% cache hit on Block 0
+assert ctx.prefix_fingerprint(host_sys, provider="claude", cache=True, cache_ttl="1h") == fp_t1
+```
+
+### Provider shapes & breakpoint budget
+
+| Provider | `ctx.tools(..., cache=True)` | `ctx.system_blocks(..., cache=True)` | Notes |
+| :--- | :--- | :--- | :--- |
+| `"claude"` | `cache_control` on `tools[-1]` (1 bp) | `[{"type": "text", "text": ..., "cache_control": ...}, ...]` (1–2 bp) | Leaves 1–2 of Anthropic's 4 breakpoints for `messages`; place `1h` TTLs before `5m` TTLs if mixing |
+| `"bedrock"` | Appends `{"cachePoint": ...}` (1 bp) | `[{"text": ...}, {"cachePoint": ...}, ...]` (1–2 bp) | Omit `cache_ttl` for Amazon Nova / 5m-only models; pass `cache_ttl="1h"` for Claude on Bedrock |
+| `"openai"`, `"openai_responses"`, `"deepseek"`, `"ollama"` | Safe no-op (deterministic prefix) | `[{"role": "system", "content": ...}, ...]` | Pair with `ctx.prefix_fingerprint()` for OpenAI `prompt_cache_key` sharding |
+| `"gemini"` | Safe no-op (deterministic prefix) | `[{"text": ...}, ...]` | Automatic via Gemini Implicit Caching, or pass to `client.caches.create(...)` for Explicit Caching |
+
+### Single-skill helpers & prefix fingerprinting
+
+- **Single-skill Claude / Bedrock:** `SkillLoader.to_claude_tool(bundle, cache=True)`, `SkillLoader.to_claude_system(bundle, system=..., cache=True)`, and `SkillLoader.to_bedrock_system(bundle, system=..., cache=True)`.
+- **Native SHA-256 prefix fingerprint:** `ctx.prefix_fingerprint(system, provider=...)` returns a canonical `sha256:<hex>` digest (zero external SDK deps, including `"gemini"`) for CI drift assertions and multi-tenant cache shard keys (e.g. OpenAI `prompt_cache_key=f"{tenant_id}:{fp.split(':', 1)[1][:16]}"`).
+- **Offline showcase:** [`examples/prompt_caching_demo.py`](../../examples/prompt_caching_demo.py).
 
 ---
 
