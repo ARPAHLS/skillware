@@ -29,6 +29,16 @@ LOCAL_EXECUTE_SMOKE_SCRIPTS: List[Tuple[str, List[str]]] = [
         ],
     ),
     (
+        "prompt_caching_demo.py",
+        [
+            "breakpoints=1",
+            "cachePoints=1",
+            "Turn 1 == Turn 2 Block 0 byte-identical: True",
+            "Prefix fingerprint (Claude): sha256:",
+            "Prompt-caching demo completed successfully.",
+        ],
+    ),
+    (
         "deepfake_guard_demo.py",
         [
             "security/deepfake_guard",

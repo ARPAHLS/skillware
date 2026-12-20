@@ -1087,3 +1087,198 @@ def test_full_registry_adapter_contract_matrix(skill_id: str, adapter: str):
 
     # Second call must produce identical manifest (zero mutation)
     assert bundle["manifest"] == manifest_before
+
+
+# --- Stateless prompt-caching primitives & canonical schema determinism (#506) ---
+
+
+def test_to_claude_tool_cache_opt_in_and_fail_closed():
+    bundle = {
+        "manifest": {
+            "name": "office/pdf_form_filler",
+            "description": "Fill PDF forms.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+            },
+        }
+    }
+
+    plain = SkillLoader.to_claude_tool(bundle)
+    assert "cache_control" not in plain
+
+    cached = SkillLoader.to_claude_tool(bundle, cache=True)
+    assert cached["cache_control"] == {"type": "ephemeral"}
+
+    cached_1h = SkillLoader.to_claude_tool(bundle, cache=True, cache_ttl=" 1h ")
+    assert cached_1h["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+    # Mutating returned cache_control must not affect subsequent calls
+    cached["cache_control"]["ttl"] = "999h"
+    assert SkillLoader.to_claude_tool(bundle, cache=True)["cache_control"] == {
+        "type": "ephemeral"
+    }
+
+    # Fail closed when cache_ttl is passed without cache=True or is empty
+    with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+        SkillLoader.to_claude_tool(bundle, cache=False, cache_ttl="1h")
+    with pytest.raises(ValueError, match="non-empty string"):
+        SkillLoader.to_claude_tool(bundle, cache=True, cache_ttl="   ")
+
+
+def test_to_claude_system_and_to_bedrock_system():
+    bundle = {
+        "manifest": {"name": "demo/sys"},
+        "instructions": "Follow safety gates strictly.",
+    }
+
+    claude_plain = SkillLoader.to_claude_system(bundle, system="You are a host.")
+    assert claude_plain == [
+        {
+            "type": "text",
+            "text": "You are a host.\n\nFollow safety gates strictly.",
+        }
+    ]
+    claude_cached = SkillLoader.to_claude_system(
+        bundle, system="You are a host.", cache=True, cache_ttl="1h"
+    )
+    assert claude_cached == [
+        {
+            "type": "text",
+            "text": "You are a host.\n\nFollow safety gates strictly.",
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        }
+    ]
+
+    bedrock_plain = SkillLoader.to_bedrock_system(bundle, system="You are a host.")
+    assert bedrock_plain == [
+        {"text": "You are a host.\n\nFollow safety gates strictly."}
+    ]
+    bedrock_cached = SkillLoader.to_bedrock_system(
+        bundle, system="You are a host.", cache=True
+    )
+    # Default Bedrock cachePoint omits 'ttl' for Amazon Nova compatibility
+    assert bedrock_cached == [
+        {"text": "You are a host.\n\nFollow safety gates strictly."},
+        {"cachePoint": {"type": "default"}},
+    ]
+    bedrock_cached_1h = SkillLoader.to_bedrock_system(
+        bundle, system="You are a host.", cache=True, cache_ttl="1h"
+    )
+    assert bedrock_cached_1h[-1] == {"cachePoint": {"type": "default", "ttl": "1h"}}
+
+    # Empty text yields empty list
+    assert SkillLoader.to_claude_system({"instructions": ""}, cache=True) == []
+    assert SkillLoader.to_bedrock_system({"instructions": ""}, cache=True) == []
+
+    # Fail-closed validation
+    with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+        SkillLoader.to_claude_system(bundle, cache=False, cache_ttl="5m")
+    with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+        SkillLoader.to_bedrock_system(bundle, cache=False, cache_ttl="5m")
+
+
+def test_to_tool_cache_uniform_across_all_providers():
+    bundle = {
+        "manifest": {
+            "name": "demo/cache_uniform",
+            "description": "Test cache passthrough.",
+            "parameters": {
+                "type": "object",
+                "properties": {"x": {"type": "string"}},
+            },
+        }
+    }
+    for provider in (
+        "claude",
+        "openai",
+        "openai_responses",
+        "deepseek",
+        "bedrock",
+        "ollama",
+        "mcp",
+    ):
+        tool = SkillLoader.to_tool(bundle, provider, cache=True)
+        if provider == "claude":
+            assert tool["cache_control"] == {"type": "ephemeral"}
+        else:
+            assert "cache_control" not in tool
+
+        with pytest.raises(ValueError, match="cache_ttl requires cache=True"):
+            SkillLoader.to_tool(bundle, provider, cache=False, cache_ttl="1h")
+
+
+def test_canonical_schema_key_order_is_insertion_order_independent():
+    import json
+
+    bundle_a = {
+        "manifest": {
+            "name": "demo/canon",
+            "description": "Canonical schema check.",
+            "parameters": {
+                "type": "object",
+                "required": ["b", "a"],
+                "properties": {
+                    "z_field": {
+                        "description": "last",
+                        "type": "string",
+                        "enum": ["second", "first"],
+                    },
+                    "a_field": {
+                        "type": "object",
+                        "properties": {
+                            "k2": {"type": "integer"},
+                            "k1": {"type": "boolean"},
+                        },
+                    },
+                },
+            },
+        }
+    }
+    bundle_b = {
+        "manifest": {
+            "name": "demo/canon",
+            "description": "Canonical schema check.",
+            "parameters": {
+                "properties": {
+                    "a_field": {
+                        "properties": {
+                            "k1": {"type": "boolean"},
+                            "k2": {"type": "integer"},
+                        },
+                        "type": "object",
+                    },
+                    "z_field": {
+                        "enum": ["second", "first"],
+                        "type": "string",
+                        "description": "last",
+                    },
+                },
+                "required": ["b", "a"],
+                "type": "object",
+            },
+        }
+    }
+
+    for provider in (
+        "claude",
+        "openai",
+        "openai_responses",
+        "deepseek",
+        "bedrock",
+        "ollama",
+        "mcp",
+    ):
+        assert json.dumps(SkillLoader.to_tool(bundle_a, provider)) == json.dumps(
+            SkillLoader.to_tool(bundle_b, provider)
+        )
+    assert json.dumps(
+        SkillLoader._gemini_function_declaration_dict(bundle_a)
+    ) == json.dumps(SkillLoader._gemini_function_declaration_dict(bundle_b))
+    assert SkillLoader.to_prompt(bundle_a) == SkillLoader.to_prompt(bundle_b)
+    # Enum list order must be preserved (only dict keys are sorted)
+    out = SkillLoader.to_openai_tool(bundle_a)
+    assert out["function"]["parameters"]["properties"]["z_field"]["enum"] == [
+        "second",
+        "first",
+    ]

@@ -26,6 +26,10 @@ Skill **runtime keys** (Etherscan, Companies House, Gmail, etc.) stay on the ski
 
 Do **not** add a new adapter per cloud vendor when the schema is already covered — document the routing instead.
 
+## Stateless prompt caching across cloud providers
+
+Multi-worker cloud deployments get cross-worker (`PYTHONHASHSEED`) prefix determinism out of the box plus opt-in `cache=True` (`ctx.tools("claude" | "bedrock", cache=True)`), progressive-disclosure-safe `ctx.system_blocks(..., unlocked_skills=[...])`, and native SHA-256 `ctx.prefix_fingerprint()` for CI drift checks and multi-tenant cache routing (such as OpenAI `prompt_cache_key`). See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).
+
 ## Quick start on a cloud VM
 
 Same steps on AWS EC2, Google Compute Engine, or Azure VM:

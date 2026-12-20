@@ -319,16 +319,72 @@ class SkillLoader:
     )
 
     @staticmethod
+    def _canonicalize_schema(value: Any) -> Any:
+        """Recursively copy and sort dict keys for cross-worker byte determinism."""
+        if isinstance(value, Mapping):
+            return {
+                str(k): SkillLoader._canonicalize_schema(v)
+                for k, v in sorted(value.items(), key=lambda item: str(item[0]))
+            }
+        if isinstance(value, (list, tuple)):
+            return [SkillLoader._canonicalize_schema(item) for item in value]
+        return copy.deepcopy(value)
+
+    @staticmethod
     def _normalize_tool_parameters(parameters: Any) -> Dict[str, Any]:
-        """Ensure provider tool schemas always include an object root without mutating inputs."""
+        """Ensure provider tool schemas always include a canonical object root."""
         if not isinstance(parameters, Mapping) or not parameters:
-            return {"type": "object", "properties": {}}
-        normalized: Dict[str, Any] = copy.deepcopy(dict(parameters))
+            return {"properties": {}, "type": "object"}
+        normalized: Dict[str, Any] = dict(parameters)
         if "type" not in normalized:
             normalized["type"] = "object"
         if normalized.get("type") == "object":
             normalized.setdefault("properties", {})
-        return normalized
+        result = SkillLoader._canonicalize_schema(normalized)
+        assert isinstance(result, dict)
+        return result
+
+    @staticmethod
+    def _validate_cache_args(
+        *,
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+    ) -> Optional[str]:
+        """Validate opt-in caching parameters fail-closed."""
+        if cache_ttl is not None:
+            if not cache:
+                raise ValueError("cache_ttl requires cache=True")
+            if not isinstance(cache_ttl, str) or not cache_ttl.strip():
+                raise ValueError(
+                    "cache_ttl must be a non-empty string (for example '5m' or '1h')"
+                )
+            return cache_ttl.strip()
+        return None
+
+    @staticmethod
+    def _claude_cache_control(cache_ttl: Optional[str] = None) -> Dict[str, Any]:
+        cc: Dict[str, Any] = {"type": "ephemeral"}
+        if cache_ttl:
+            cc["ttl"] = cache_ttl
+        return cc
+
+    @staticmethod
+    def _bedrock_cache_point(cache_ttl: Optional[str] = None) -> Dict[str, Any]:
+        cp: Dict[str, Any] = {"type": "default"}
+        if cache_ttl:
+            cp["ttl"] = cache_ttl
+        return {"cachePoint": cp}
+
+    @staticmethod
+    def _combine_system_and_instructions(
+        skill_bundle: Mapping[str, Any],
+        system: str = "",
+    ) -> str:
+        instructions = str(skill_bundle.get("instructions") or "").strip()
+        base = str(system or "").strip()
+        if base and instructions:
+            return f"{base}\n\n{instructions}"
+        return base or instructions
 
     @staticmethod
     def tool_name(skill_bundle_or_name: Any) -> str:
@@ -354,10 +410,21 @@ class SkillLoader:
         return SkillLoader._sanitize_function_tool_name(str(raw))
 
     @staticmethod
-    def to_claude_tool(skill_bundle: Dict[str, Any]) -> Dict[str, Any]:
+    def to_claude_tool(
+        skill_bundle: Dict[str, Any],
+        *,
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Converts a skill manifest to an Anthropic Claude tool definition.
+
+        Set ``cache=True`` (and optionally ``cache_ttl='5m'`` or ``'1h'``) to attach
+        a single ``cache_control`` breakpoint on this tool for single-skill loops.
+        For multi-skill loops, prefer ``SkillContext.tools('claude', cache=True)``
+        which places ``cache_control`` only on the final tool (1 breakpoint total).
         """
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
         manifest = skill_bundle.get("manifest") or {}
         name = SkillLoader._sanitize_claude_tool_name(
             manifest.get("name", "unknown_tool")
@@ -367,7 +434,58 @@ class SkillLoader:
             manifest.get("parameters", {})
         )
 
-        return {"name": name, "description": description, "input_schema": parameters}
+        tool: Dict[str, Any] = {
+            "name": name,
+            "description": description,
+            "input_schema": parameters,
+        }
+        if cache:
+            tool["cache_control"] = SkillLoader._claude_cache_control(ttl)
+        return tool
+
+    @staticmethod
+    def to_claude_system(
+        skill_bundle: Dict[str, Any],
+        *,
+        system: str = "",
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Build Anthropic structured ``system`` content block(s) for a single skill bundle.
+
+        Pass the returned list directly to ``client.messages.create(system=...)``.
+        """
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
+        combined = SkillLoader._combine_system_and_instructions(skill_bundle, system)
+        if not combined:
+            return []
+        block: Dict[str, Any] = {"type": "text", "text": combined}
+        if cache:
+            block["cache_control"] = SkillLoader._claude_cache_control(ttl)
+        return [block]
+
+    @staticmethod
+    def to_bedrock_system(
+        skill_bundle: Dict[str, Any],
+        *,
+        system: str = "",
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Build AWS Bedrock Converse ``system`` content block(s) for a single skill bundle.
+
+        Pass the returned list directly to ``client.converse(system=...)``.
+        """
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
+        combined = SkillLoader._combine_system_and_instructions(skill_bundle, system)
+        if not combined:
+            return []
+        blocks: List[Dict[str, Any]] = [{"text": combined}]
+        if cache:
+            blocks.append(SkillLoader._bedrock_cache_point(ttl))
+        return blocks
 
     @staticmethod
     def _sanitize_function_tool_name(name: str) -> str:
@@ -400,19 +518,14 @@ class SkillLoader:
         return SkillLoader._sanitize_function_tool_name(name)
 
     @staticmethod
-    def to_gemini_tool(skill_bundle: Dict[str, Any]) -> Any:
+    def _gemini_function_declaration_dict(
+        skill_bundle: Dict[str, Any],
+    ) -> Dict[str, Any]:
         """
-        Converts a skill manifest to a Gemini function declaration.
-        Handles type conversion (lowercase to UPPERCASE) for Gemini Protobuf compatibility.
-        See: https://ai.google.dev/gemini-api/docs/generate-content/function-calling#how-it-works
+        Build the canonical Gemini FunctionDeclaration payload dict without
+        importing ``google-genai`` (used by ``to_gemini_tool`` and deterministic
+        prefix fingerprinting).
         """
-        try:
-            from google.genai import types
-        except ImportError:
-            raise ImportError(
-                "google-genai is required for to_gemini_tool. Install with: pip install google-genai"
-            )
-
         manifest = skill_bundle.get("manifest") or {}
         raw_name = manifest.get("name", "unknown_tool")
         name = SkillLoader._sanitize_gemini_tool_name(raw_name)
@@ -510,17 +623,32 @@ class SkillLoader:
                         new_schema["description"] = (
                             f"{desc} {suffix}".strip() if desc else suffix
                         )
-            return new_schema
+            return SkillLoader._canonicalize_schema(new_schema)
 
+        return {
+            "name": name,
+            "description": description,
+            "parameters": sanitize_schema(parameters),
+        }
+
+    @staticmethod
+    def to_gemini_tool(skill_bundle: Dict[str, Any]) -> Any:
+        """
+        Converts a skill manifest to a Gemini function declaration.
+        Handles type conversion (lowercase to UPPERCASE) for Gemini Protobuf compatibility.
+        See: https://ai.google.dev/gemini-api/docs/generate-content/function-calling#how-it-works
+        """
+        try:
+            from google.genai import types
+        except ImportError:
+            raise ImportError(
+                "google-genai is required for to_gemini_tool. Install with: pip install google-genai"
+            )
+
+        declaration = SkillLoader._gemini_function_declaration_dict(skill_bundle)
         return types.Tool(
             function_declarations=[
-                types.FunctionDeclaration.model_validate(
-                    {
-                        "name": name,
-                        "description": description,
-                        "parameters": sanitize_schema(parameters),
-                    }
-                )
+                types.FunctionDeclaration.model_validate(declaration)
             ]
         )
 
@@ -655,19 +783,35 @@ class SkillLoader:
         return key
 
     @staticmethod
-    def to_tool(skill_bundle: Dict[str, Any], provider: str, **kwargs: Any) -> Any:
+    def to_tool(
+        skill_bundle: Dict[str, Any],
+        provider: str,
+        *,
+        cache: bool = False,
+        cache_ttl: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Any:
         """
         Unified provider adapter dispatcher (grouped by wire schema).
 
         Dispatches ``gemini``, ``claude``, ``openai``, ``openai_responses``,
         ``deepseek``, ``bedrock``, ``ollama`` (wired to OpenAI Chat Completions
         schema), and ``mcp``.
+
+        ``cache=True`` attaches ``cache_control`` on ``claude`` and is a safe
+        no-op on single-tool adapters whose providers use prefix caching or
+        list-level cache points (use ``SkillContext.tools(provider, cache=True)``
+        for multi-skill Claude/Bedrock breakpoint placement). Passing
+        ``cache_ttl`` with ``cache=False`` raises ``ValueError``.
         """
         key = SkillLoader._normalize_tool_provider(provider)
+        ttl = SkillLoader._validate_cache_args(cache=cache, cache_ttl=cache_ttl)
         if key == "gemini":
             return SkillLoader.to_gemini_tool(skill_bundle, **kwargs)
         if key == "claude":
-            return SkillLoader.to_claude_tool(skill_bundle, **kwargs)
+            return SkillLoader.to_claude_tool(
+                skill_bundle, cache=cache, cache_ttl=ttl, **kwargs
+            )
         if key in {"openai", "ollama"}:
             return SkillLoader.to_openai_tool(skill_bundle, **kwargs)
         if key == "openai_responses":
@@ -716,7 +860,7 @@ class SkillLoader:
         if not props:
             prompt += "- None\n"
         else:
-            for k, v in props.items():
+            for k, v in sorted(props.items(), key=lambda item: str(item[0])):
                 prop_schema = v if isinstance(v, Mapping) else {}
                 req_str = "Required" if k in required else "Optional"
                 prompt += (

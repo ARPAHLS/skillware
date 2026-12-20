@@ -114,7 +114,7 @@ Every model expects a different tool-schema shape. The **Interface** layer trans
 
 Skills read declared keys via `BaseSkill.credential()`. Hosts inject through `SkillLoader.resolve_env_vars()` / `SkillContext(secret_provider=...)` (see [API keys](usage/api_keys.md#secret-managers)).
 
-**Multiple skills:** use [`SkillContext`](usage/skill_context.md) instead of loading each skill separately — `merge_system()`, `tools(provider)`, `prompt`, and auto-healing `execute(tool_call.name, args)` on one session. Single-skill `load_skill()` is unchanged.
+**Multiple skills:** use [`SkillContext`](usage/skill_context.md) instead of loading each skill separately — `merge_system()`, `system_blocks()` (progressive-disclosure-safe prompt caching), `tools(provider, cache=...)`, `prefix_fingerprint()`, `prompt`, and auto-healing `execute(tool_call.name, args)` on one session. Single-skill `load_skill()` is unchanged (with opt-in `to_claude_tool(..., cache=True)`, `to_claude_system()`, and `to_bedrock_system()`).
 
 ### Step 3: Directive injection
 

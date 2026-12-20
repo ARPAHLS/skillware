@@ -137,6 +137,12 @@ print(response.choices[0].message.content)
 
 ---
 
+## Prompt caching
+
+DeepSeek applies automatic prefix caching when leading tool schemas and system messages stay byte-identical across turns. With [`SkillContext`](skill_context.md#stateless-prompt-caching), `ctx.tools("deepseek", cache=True)` is a safe no-op backed by deterministic schema key ordering, and `ctx.system_blocks(host_sys, provider="deepseek", unlocked_skills=[...])` appends Turn 2 directives as a separate trailing `system` message so Block 0 stays cached.
+
+---
+
 ## Related documents
 
 - [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)

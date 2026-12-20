@@ -109,6 +109,7 @@ Skillware's `SkillContext` provides granular, progressive context management so 
 | **Cherry-Picked Bundles** | `SkillContext(skills=["office/gmail_handler", "finance/wallet_screening"])` | Mounts only an explicitly defined list of vetted capabilities. | Highly audited, deterministic production micro-agents. |
 | **Full Directives** | `SkillContext(mode="directives")` | Injects full markdown Standard Operating Procedures (`instructions.md`) for all selected skills into the system prompt. | Narrow workflows with ≤ 3 tools where full SOP guidance is needed upfront. |
 | **Lazy JIT Unlocking** | `SkillContext(mode="brief")` + `ctx.prepare(skill_id)` | Tools are exposed via schemas and brief summaries. When the model invokes a skill, the host calls `prepare()` to unlock the full `instructions.md` directive for subsequent turns. | Complex multi-turn workflows requiring deep SOP reasoning only after a tool is routed. |
+| **Prefix-Cache-Safe Blocks** | `ctx.tools(provider, cache=True)` + `ctx.system_blocks(..., unlocked_skills=[...])` | Keeps tool schemas and Block 0 byte-identical across workers (`PYTHONHASHSEED`) and turns, places a single trailing breakpoint on Claude/Bedrock, and appends unlocked directives in Block 1 so Turn 1 prefix caches stay warm on Turn 2..N. | Multi-turn production loops compounding `mode="brief"` Turn 1 savings (84%) with provider prefix-cache read discounts (50–90%). |
 
 ---
 

@@ -161,6 +161,36 @@ print(response.choices[0].message.content)
 
 ---
 
+## Prompt caching (Chat Completions & Responses API)
+
+OpenAI caches identical leading prefixes automatically. Skillware guarantees cross-worker byte determinism across `ctx.tools("openai")` / `ctx.tools("openai_responses")` and provides `system_blocks()` + `prefix_fingerprint()` for progressive disclosure and multi-tenant routing:
+
+```python
+from skillware import SkillContext
+
+ctx = SkillContext(categories=["compliance", "security"], mode="brief")
+host_sys = "You are a bounded compliance agent."
+
+# Deterministic prefix across workers; cache=True is a safe no-op on OpenAI
+tools = ctx.tools("openai_responses", cache=True)
+sys_msgs = ctx.system_blocks(
+    host_sys,
+    provider="openai_responses",
+    unlocked_skills=[selected_tool_name],  # separate trailing system message; Block 0 stays warm
+)
+
+# Namespace prompt_cache_key per tenant using Skillware's native SHA-256 prefix fingerprint
+fp = ctx.prefix_fingerprint(host_sys, provider="openai_responses")
+cache_key = f"tenant-acme:{fp.split(':', 1)[1][:16]}"
+
+# Pass prompt_cache_key=cache_key (and optional prompt_cache_retention="24h")
+# to client.responses.create(...) or client.chat.completions.create(...)
+```
+
+See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching).
+
+---
+
 ## Related documents
 
 - [SkillContext reference](skill_context.md) (multi-skill sessions & auto-healing dispatch)

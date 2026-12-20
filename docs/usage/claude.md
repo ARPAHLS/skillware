@@ -84,3 +84,27 @@ if message.stop_reason == "tool_use":
 **Multi-turn loops:** After tool results, call the model again without a new user message when the model may chain further tool calls. Only append a user turn when the skill returns `needs_input` and you need disambiguation from the end user.
 
 **Multi-skill hosts:** Use [`SkillContext`](skill_context.md) with `ctx.tools("claude")` and pass `tool_use.name` directly into `ctx.execute(tool_use.name, tool_use.input)` — sanitized tool names auto-resolve. For single-skill matching, use `SkillLoader.tool_name(bundle)`.
+
+## Prompt caching
+
+Skillware exposes stateless, opt-in Anthropic prompt-caching helpers while leaving TTL policy and `messages` breakpoints to your host loop:
+
+```python
+# Single-skill loop (2 breakpoints total: tool + system)
+claude_tool = SkillLoader.to_claude_tool(skill, cache=True)
+claude_system = SkillLoader.to_claude_system(skill, system="Host prompt.", cache=True)
+
+# Multi-skill SkillContext (1 breakpoint on tools[-1] + 1 breakpoint on Block 0)
+tools = ctx.tools("claude", cache=True, cache_ttl="1h")
+system_blocks = ctx.system_blocks(
+    "Host prompt.",
+    provider="claude",
+    cache=True,
+    cache_ttl="1h",
+    unlocked_skills=[selected_tool_name],  # appended in Block 1; Block 0 stays cached
+)
+```
+
+- Placing `cache_control` only on `tools[-1]` consumes **1** of Anthropic's 4 allowed breakpoints regardless of how many skills are loaded, leaving breakpoints free for `system` and `messages`.
+- If you mix TTLs in one request (`1h` vs `5m`), place longer-TTL blocks before shorter-TTL blocks. Passing `cache_ttl` with `cache=False` raises `ValueError`.
+- See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching) and [`examples/claude_pdf_form_filler.py`](../../examples/claude_pdf_form_filler.py).

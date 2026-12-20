@@ -96,6 +96,8 @@ Skillware provides progressive disclosure primitives via `SkillContext` to preve
 | **`directives` mode** | Inlines full `instructions.md` playbooks into the host agent system prompt | "full mode", "verbose prompt" |
 | **Brief line** | Standardized one-line summary string formatted as `- **{name}** [{trust_tier}][{pkg_tier}:{shape}:{target}]: {short_description}` | unstructured description |
 | **JIT context excision** (Progressive disclosure) | Architecture pattern where host agents receive compact brief lines upfront and only read full SOP directives or corpus files just-in-time when invoked | static upfront prompt dump |
+| **System blocks (`system_blocks`)** | Provider-formatted system prompt blocks emitted by `SkillContext` separating immutable Block 0 (Turn 1 base prefix) from trailing Block 1 (progressively unlocked directives) so Turn 2 unlocking preserves Turn 1 prefix caches | mutating Turn 1 system strings in place |
+| **Prefix fingerprint (`prefix_fingerprint`)** | Deterministic `sha256:<hex>` digest of the canonicalized Turn 1 prefix (tools + base system block) used for CI cache-drift checks and multi-tenant cache shard keys (such as OpenAI `prompt_cache_key`) | ad-hoc prompt hashing or unverified prefix drift |
 
 ## Discovery and intent matching
 

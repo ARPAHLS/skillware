@@ -24,7 +24,7 @@ To list locally available skills, inspect path resolution, show config, check lo
 
 | Provider | Adapter | Guide | Agent API key (typical) |
 | :--- | :--- | :--- | :--- |
-| Multi-skill host runtime | `SkillContext`, `SkillLoader.to_tool()`, `SkillLoader.tool_name()` | [skill_context.md](skill_context.md) | Session discovery, auto-healing dispatch, audit & secrets |
+| Multi-skill host runtime | `SkillContext`, `SkillLoader.to_tool()`, `SkillLoader.tool_name()` | [skill_context.md](skill_context.md) | Session discovery, auto-healing dispatch, prompt caching, audit & secrets |
 | Google Gemini | `to_gemini_tool()` | [gemini.md](gemini.md) | `GOOGLE_API_KEY` (install `skillware[gemini]` for `google-genai`) |
 | Anthropic Claude | `to_claude_tool()` | [claude.md](claude.md) | `ANTHROPIC_API_KEY` |
 | OpenAI (Chat & Responses) | `to_openai_tool()`, `to_openai_responses_tool()` | [openai.md](openai.md) | `OPENAI_API_KEY` |

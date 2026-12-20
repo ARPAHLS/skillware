@@ -104,17 +104,25 @@ Runnable copy: [`examples/bedrock_tos_evaluator.py`](../../examples/bedrock_tos_
 | `BEDROCK_MODEL_ID` | Model ID (for example `anthropic.claude-3-5-sonnet-20241022-v2:0`) |
 | Skill `env_vars` | Separate from AWS — see the skill catalog page |
 
-## Multi-skill hosts
+## Multi-skill hosts & prompt caching
 
 ```python
 from skillware import SkillContext
 
 ctx = SkillContext(categories=["compliance"], mode="brief")
-tools = ctx.tools("bedrock")
+tools = ctx.tools("bedrock", cache=True)  # appends one trailing {"cachePoint": {"type": "default"}}
+system = ctx.system_blocks(
+    "You are a bounded compliance agent.",
+    provider="bedrock",
+    cache=True,
+    unlocked_skills=[selected_tool_name],  # trailing text block; Block 0 stays cached
+)
 # Pass use["name"] directly into ctx.execute(use["name"], dict(use["input"]))
 ```
 
-See [SkillContext reference](skill_context.md) for auto-healing tool-name dispatch, async execution, and audit hooks.
+For single-skill Bedrock loops, use `SkillLoader.to_bedrock_system(bundle, system=..., cache=True)`. Leave `cache_ttl=None` (default) for Amazon Nova and 5-minute-only models; pass `cache_ttl="1h"` only on Bedrock models that support extended TTLs (such as Claude on Bedrock).
+
+See [SkillContext — Stateless prompt caching](skill_context.md#stateless-prompt-caching) for breakpoint budgeting, `prefix_fingerprint()`, auto-healing tool-name dispatch, async execution, and audit hooks.
 
 ## Related
 
