@@ -391,7 +391,7 @@ Run this internal dialogue before you hand off to your operator.
 - [Vision](../vision.md) — project story and roadmap
 - [TESTING.md](../TESTING.md) — Black, Flake8, Pytest
 - [Usage guides](../usage/README.md) — provider adapters (`to_tool`, `to_gemini_tool`, `to_openai_tool`, `to_openai_responses_tool`, `to_mcp_tool`, `to_prompt`)
-- [SkillContext reference](../usage/skill_context.md) — multi-skill discovery, wire-schema export, auto-healing tool-name dispatch, async execution, secrets, and audit hooks
+- [SkillContext reference](../usage/skill_context.md) — multi-skill discovery, wire-schema export, auto-healing tool-name dispatch, stateless prompt caching, async execution, secrets, and audit hooks
 - [Agent loops](../usage/agent_loops.md) — shared load / execute / tool-result pattern
 - [Skill chaining](../usage/skill_chaining.md) — `SkillContext`, named chains, CLI
 - [Skill usage example template](../usage/skill_usage_template.md) — what each skill catalog page must include

@@ -543,7 +543,7 @@ By submitting a Pull Request to this project, you explicitly certify, represent,
 | Document | Purpose |
 | :--- | :--- |
 | [API keys for skills](docs/usage/api_keys.md) | Configuring credentials for skills that call external services |
-| [SkillContext reference](docs/usage/skill_context.md) | Multi-skill host sessions, wire-schema adapters, auto-healing dispatch, and audit hooks |
+| [SkillContext reference](docs/usage/skill_context.md) | Multi-skill host sessions, wire-schema adapters, auto-healing dispatch, stateless prompt caching, and audit hooks |
 | [Agent Contribution Workflow](docs/contributing/ai_native_workflow.md) | Workflow written for contributing agents; operators supervise |
 | [Glossary](docs/glossary.md) | Canonical terms (operator, host agent, skill bundle, anatomy roles) |
 | [Inclusive language](docs/contributing/inclusive-language.md) | Khronos-aligned wording; exceptions |
