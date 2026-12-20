@@ -14,6 +14,10 @@ SKILL_PATTERN = re.compile(r"`([\w-]+/[\w-]+)`")
 EXAMPLE_PATTERN = re.compile(r"^\|[^|]*`([\w-]+\.py)`", re.MULTILINE)
 
 
+class OriginMainUnavailable(RuntimeError):
+    """Raised when the baseline ref is genuinely unavailable."""
+
+
 def get_manifested_skills(skills_root: Path) -> set[str]:
     """Return all skill IDs containing a manifest.yaml."""
     return {
@@ -42,12 +46,38 @@ def iter_catalog_pages() -> list[Path]:
 def get_base_branch_skills(repo_root: Path) -> set[str]:
     """Return skill IDs with manifests on origin/main."""
     result = subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", "origin/main", "--", "skills"],
+        [
+            "git",
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "refs/remotes/origin/main",
+            "--",
+            "skills",
+        ],
         cwd=repo_root,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
+    if result.returncode != 0:
+        stderr = (result.stderr or "").lower()
+        unavailable_markers = (
+            "unknown revision",
+            "invalid revision",
+            "not a valid object name",
+            "ambiguous argument",
+            "pathspec",
+        )
+        if any(marker in stderr for marker in unavailable_markers):
+            raise OriginMainUnavailable(
+                "origin/main is unavailable; skipped baseline-dependent "
+                "released-history comparison"
+            )
+        raise RuntimeError(
+            f"git ls-tree failed unexpectedly for origin/main: "
+            f"{result.stderr.strip() or 'no stderr'}"
+        )
     skill_ids = {
         path.removeprefix("skills/").removesuffix("/manifest.yaml")
         for path in result.stdout.splitlines()
@@ -81,8 +111,39 @@ def find_skill_history_placeholders(content: str) -> list[int]:
     return [
         line_number
         for line_number, row in find_skill_history_rows(content)
-        if re.match(r"^[ \t]*\|[ \t]*`?TBD`?[ \t]*\|", row)
+        if re.match(r"^[ \t]*\|[ \t]*(?:`TBD`|TBD)[ \t]*\|", row)
     ]
+
+
+def split_skill_history_row(row: str) -> list[str]:
+    """Split a markdown history row into trimmed table cells."""
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def get_released_skill_versions(changelog_content: str) -> set[str]:
+    """Return versions with explicit released changelog sections."""
+    return {
+        match.strip().lower()
+        for match in re.findall(
+            r"^##\s+\[([^\]]+)\][^\r\n]*$",
+            changelog_content,
+            re.MULTILINE,
+        )
+        if match.strip().lower() != "unreleased"
+    }
+
+
+def skill_history_row_is_released(row: str, released_versions: set[str]) -> bool:
+    """Return true only for a clearly identifiable released version."""
+    cells = split_skill_history_row(row)
+    if len(cells) < 4:
+        return False
+    version = re.sub(r"^`|`$", "", cells[3]).strip().lower()
+    if not version:
+        return False
+    if any(marker in version for marker in ("unreleased", "pending", "tbd", "next")):
+        return False
+    return version in released_versions
 
 
 def find_stale_skill_history_entries(
@@ -90,19 +151,47 @@ def find_stale_skill_history_entries(
 ) -> list[str]:
     """Find baseline TBD rows that remain in current skill histories."""
     failures = []
+    released_versions = get_released_skill_versions(
+        (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    )
     for page in pages:
         skill_id = f"{page.parent.name}/{page.stem}"
         if skill_id not in base_skill_ids:
             continue
         base_result = subprocess.run(
-            ["git", "show", f"origin/main:docs/skills/{skill_id}.md"],
+            [
+                "git",
+                "show",
+                f"refs/remotes/origin/main:docs/skills/{skill_id}.md",
+            ],
             cwd=REPO_ROOT,
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
         )
+        if base_result.returncode != 0:
+            stderr = (base_result.stderr or "").lower()
+            missing_markers = (
+                "does not exist",
+                "path",
+                "unknown revision",
+                "invalid object name",
+                "ambiguous argument",
+            )
+            if any(marker in stderr for marker in missing_markers):
+                if "unknown revision" in stderr or "ambiguous argument" in stderr:
+                    raise OriginMainUnavailable(
+                        "origin/main is unavailable; skipped baseline-dependent "
+                        "released-history comparison"
+                    )
+                continue
+            raise RuntimeError(
+                f"git show failed unexpectedly for "
+                f"docs/skills/{skill_id}.md: "
+                f"{base_result.stderr.strip() or 'no stderr'}"
+            )
         base_content = base_result.stdout
         current_content = page.read_text(encoding="utf-8")
         base_rows = find_skill_history_rows(base_content)
@@ -116,7 +205,13 @@ def find_stale_skill_history_entries(
             autojunk=False,
         )
 
-        for tag, base_start, base_end, current_start, current_end in matcher.get_opcodes():
+        for (
+            tag,
+            base_start,
+            base_end,
+            current_start,
+            current_end,
+        ) in matcher.get_opcodes():
             if tag not in {"equal", "replace"}:
                 continue
             for base_index, current_index in zip(
@@ -127,6 +222,10 @@ def find_stale_skill_history_entries(
                 if (
                     base_line_number in base_placeholders
                     and current_line_number in current_placeholders
+                    and skill_history_row_is_released(
+                        base_rows[base_index][1],
+                        released_versions,
+                    )
                 ):
                     failures.append(
                         f"docs/skills/{skill_id}.md:{current_line_number}: "
@@ -396,10 +495,13 @@ def test_catalog_pages_have_version_and_history_blocks(
 def test_existing_skill_history_has_no_placeholder_commit_hashes():
     """Existing skills must not retain TBD hashes in their history table."""
     pages = sorted((REPO_ROOT / "docs" / "skills").glob("*/*.md"))
-    failures = find_stale_skill_history_entries(
-        [page for page in pages if page.name != "README.md"],
-        get_base_branch_skills(REPO_ROOT),
-    )
+    try:
+        failures = find_stale_skill_history_entries(
+            [page for page in pages if page.name != "README.md"],
+            get_base_branch_skills(REPO_ROOT),
+        )
+    except OriginMainUnavailable as exc:
+        pytest.skip(str(exc))
     assert not failures, "Placeholder skill history commit hashes:\n" + "\n".join(
         f"  - {failure}" for failure in failures
     )
@@ -466,7 +568,7 @@ def test_existing_skill_can_add_new_history_placeholder(
     page.write_text(
         "<!-- skill-history:begin -->\n"
         "## Skill history\n"
-        "| `TBD` | newly added | date | version | author |\n"
+        "| `TBD` | newly added | date | `[Unreleased]` | author |\n"
         "<!-- skill-history:end -->\n",
         encoding="utf-8",
     )
@@ -481,7 +583,7 @@ def test_existing_skill_can_add_new_history_placeholder(
         assert command == [
             "git",
             "show",
-            "origin/main:docs/skills/finance/existing_skill.md",
+            "refs/remotes/origin/main:docs/skills/finance/existing_skill.md",
         ]
         return subprocess.CompletedProcess(command, 0, base_content, "")
 
@@ -499,15 +601,15 @@ def test_existing_skill_retaining_base_placeholder_fails(
     page.write_text(
         "<!-- skill-history:begin -->\n"
         "## Skill history\n"
-        "| `TBD` | edited existing entry | updated date | updated version | author |\n"
-        "| `TBD` | newly added | date | version | author |\n"
+        "| `TBD` | edited existing entry | updated date | `0.6.2` | author |\n"
+        "| `TBD` | newly added | date | `[Unreleased]` | author |\n"
         "<!-- skill-history:end -->\n",
         encoding="utf-8",
     )
     base_content = (
         "<!-- skill-history:begin -->\n"
         "## Skill history\n"
-        "| `TBD` | existing | date | version | author |\n"
+        "| `TBD` | existing | date | `0.6.2` | author |\n"
         "<!-- skill-history:end -->\n"
     )
 
@@ -515,7 +617,7 @@ def test_existing_skill_retaining_base_placeholder_fails(
         assert command == [
             "git",
             "show",
-            "origin/main:docs/skills/finance/existing_skill.md",
+            "refs/remotes/origin/main:docs/skills/finance/existing_skill.md",
         ]
         return subprocess.CompletedProcess(command, 0, base_content, "")
 
@@ -532,7 +634,7 @@ def test_existing_skill_duplicate_base_placeholders_match_one_to_one(
     """Duplicate baseline rows are matched to distinct current rows."""
     page = tmp_path / "finance" / "existing_skill.md"
     page.parent.mkdir()
-    row = "| `TBD` | existing | date | version | author |"
+    row = "| `TBD` | existing | date | `0.6.2` | author |"
     page.write_text(
         "<!-- skill-history:begin -->\n"
         "## Skill history\n"
@@ -552,7 +654,7 @@ def test_existing_skill_duplicate_base_placeholders_match_one_to_one(
         assert command == [
             "git",
             "show",
-            "origin/main:docs/skills/finance/existing_skill.md",
+            "refs/remotes/origin/main:docs/skills/finance/existing_skill.md",
         ]
         return subprocess.CompletedProcess(command, 0, base_content, "")
 
@@ -588,7 +690,7 @@ def test_existing_skill_correcting_or_removing_base_placeholder_passes(
     base_content = (
         "<!-- skill-history:begin -->\n"
         "## Skill history\n"
-        "| `TBD` | existing | date | version | author |\n"
+        "| `TBD` | existing | date | `0.6.2` | author |\n"
         "<!-- skill-history:end -->\n"
     )
 
@@ -596,7 +698,7 @@ def test_existing_skill_correcting_or_removing_base_placeholder_passes(
         assert command == [
             "git",
             "show",
-            "origin/main:docs/skills/finance/existing_skill.md",
+            "refs/remotes/origin/main:docs/skills/finance/existing_skill.md",
         ]
         return subprocess.CompletedProcess(command, 0, base_content, "")
 
@@ -616,6 +718,103 @@ def test_skill_history_parser_ignores_non_placeholder_rows_and_other_sections():
     )
 
     assert find_skill_history_placeholders(content) == []
+
+
+@pytest.mark.parametrize("commit_cell", ["`TBD`", "TBD"])
+def test_skill_history_placeholder_parser_detects_backtick_and_bare_tbd(
+    commit_cell: str,
+):
+    content = (
+        "<!-- skill-history:begin -->\n"
+        "## Skill history\n"
+        f"| {commit_cell} | pending | date | `0.6.2` | author |\n"
+        "<!-- skill-history:end -->\n"
+    )
+    assert find_skill_history_placeholders(content) == [3]
+
+
+def test_existing_unreleased_placeholder_from_main_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    page = tmp_path / "defi" / "existing_skill.md"
+    page.parent.mkdir()
+    row = "| `TBD` | pending | date | `[Unreleased]` | author |"
+    content = (
+        "<!-- skill-history:begin -->\n"
+        "## Skill history\n"
+        f"{row}\n"
+        "<!-- skill-history:end -->\n"
+    )
+    page.write_text(content, encoding="utf-8")
+
+    def show_base_page(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(command, 0, content, "")
+
+    monkeypatch.setattr(subprocess, "run", show_base_page)
+    assert find_stale_skill_history_entries([page], {"defi/existing_skill"}) == []
+
+
+def test_placeholder_in_ambiguous_version_is_not_assumed_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    page = tmp_path / "defi" / "existing_skill.md"
+    page.parent.mkdir()
+    row = "| TBD | pending | date | `future` | author |"
+    content = (
+        "<!-- skill-history:begin -->\n"
+        "## Skill history\n"
+        f"{row}\n"
+        "<!-- skill-history:end -->\n"
+    )
+    page.write_text(content, encoding="utf-8")
+
+    def show_base_page(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(command, 0, content, "")
+
+    monkeypatch.setattr(subprocess, "run", show_base_page)
+    assert find_stale_skill_history_entries([page], {"defi/existing_skill"}) == []
+
+
+def test_unavailable_origin_main_skips_baseline_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def unavailable_ls_tree(
+        command: list[str], **kwargs
+    ) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(
+            command,
+            128,
+            "",
+            "fatal: ambiguous argument 'refs/remotes/origin/main': unknown revision",
+        )
+
+    monkeypatch.setattr(subprocess, "run", unavailable_ls_tree)
+    with pytest.raises(OriginMainUnavailable, match="origin/main is unavailable"):
+        get_base_branch_skills(tmp_path)
+
+
+def test_unrelated_git_command_failure_is_not_swallowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def broken_ls_tree(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(
+            command,
+            128,
+            "",
+            "fatal: unable to access repository: permission denied",
+        )
+
+    monkeypatch.setattr(subprocess, "run", broken_ls_tree)
+    with pytest.raises(RuntimeError, match="failed unexpectedly"):
+        get_base_branch_skills(tmp_path)
+
+
+def test_missing_unreleased_changelog_headings_do_not_depend_on_baseline():
+    content = "## [Unreleased]\n\n### Added\n\n## [0.6.2]\n"
+    assert find_unreleased_changelog_issues(content) == [
+        "missing `### Changed` in `## [Unreleased]`",
+        "missing `### Fixed` in `## [Unreleased]`",
+    ]
 
 
 def test_catalog_pages_taxonomy_matches_manifests(
