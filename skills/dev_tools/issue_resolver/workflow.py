@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 """Resolution workflow definitions for dev_tools/issue_resolver."""
 
 from __future__ import annotations

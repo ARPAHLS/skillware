@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 import hashlib
 import json
 import unittest.mock as mock
@@ -84,6 +86,20 @@ def test_card_issuer_matches_manifest(manifest, card):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("params", [None, [], "prepare"])
+def test_execute_rejects_non_dict_params(skill, params):
+    result = skill.execute(params)
+    assert result["status"] == "error"
+    assert "params" in result["message"]
+
+
+@pytest.mark.parametrize("action", [None, False, 0, [], {}, 42])
+def test_execute_rejects_non_string_action(skill, action):
+    result = skill.execute({"action": action, "issue_url": VALID_URL})
+    assert result["status"] == "error"
+    assert "action" in result["message"]
+
+
 def test_missing_issue_url_returns_error(skill):
     """prepare requires issue_url."""
     result = skill.execute({})
@@ -125,6 +141,13 @@ def test_valid_url_returns_ready(skill):
     """A well-formed GitHub issue URL must produce status: ready."""
     result = skill.execute({"issue_url": VALID_URL})
     assert result["status"] == "ready"
+
+
+@pytest.mark.parametrize("action", ["", "  PrEpArE  "])
+def test_prepare_action_normalization(skill, action):
+    assert skill.execute({"action": action, "issue_url": VALID_URL}) == skill.execute(
+        {"issue_url": VALID_URL}
+    )
 
 
 def test_result_contains_issue_fields(skill):

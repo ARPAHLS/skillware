@@ -4,7 +4,7 @@
 **Skill ID:** `dev_tools/issue_resolver`
 **Issuer:** [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `0.4.0` — 22 Nov 2026
+- **Version**: `0.4.0` — 20 Dec 2026
 - **Tier**: `core`
 - **Shape**: `workflow`
 - **Target**: `software`
@@ -438,7 +438,7 @@ print(json.dumps(result, indent=2))
 - **No profile firewall in v0.4**: The parser preserves prompt-like content without detecting or filtering it. Hosts retain responsibility for authorization checks and safe context handling.
 - **Bounded profile integration in v0.4**: Only verbatim `required_checks` and `conditionals` blocks can augment `verify` under separate keys. The skill does not parse bullets, evaluate repository conditions, map other sections to stages, compress content, parse YAML, change loaders, generate profiles, or cache them.
 
-Skill history and version notes: [CHANGELOG.md](../../../CHANGELOG.md) (#56, #143, #145).
+Skill history and version notes: [CHANGELOG.md](../../../CHANGELOG.md) (#56, #143, #145, #275).
 
 ---
 
@@ -449,7 +449,7 @@ Commits that touched this skill bundle or its catalog page ([`dev_tools/issue_re
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
-| TBD | Add structured repository profiles, profile validation, and opt-in verify guidance ([#275](https://github.com/ARPAHLS/skillware/issues/275)) | 22 Nov 2026 | `0.4.0` | [@TheDarkniteFalls](https://github.com/TheDarkniteFalls) |
+| `TBD` | Add structured repository profiles, profile validation, and opt-in verify guidance ([#275](https://github.com/ARPAHLS/skillware/issues/275)) | 20 Dec 2026 | `0.4.0` | [@TheDarkniteFalls](https://github.com/TheDarkniteFalls) |
 | [`05e3f04`](https://github.com/ARPAHLS/skillware/commit/05e3f04874cb8928afeea2844a8ad021667da3a0) | feat(catalog): backfill Manifest v2 taxonomy and establish tag governance policy (#440) | 19 Oct 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`06fb035`](https://github.com/ARPAHLS/skillware/commit/06fb0359ef19ec32207908b8b80e4fe33ecae7b6) | examples(issue_resolver): rename shared helper to issue_resolver_common and remove GRANDFATHERED_EXAMPLES (#358) | 12 Oct 2026 | `0.3.0` | [@mashood-memon](https://github.com/mashood-memon) |
 | [`790787d`](https://github.com/ARPAHLS/skillware/commit/790787d0e72262ddfeb26f747f880012ca2b1ca6) | docs: five-provider Usage Examples guard and catalog loop backfill (#347) | 10 Sep 2026 | `0.3.0` | [@rosspeili](https://github.com/rosspeili) |

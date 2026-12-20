@@ -58,7 +58,7 @@ If `extra_instructions` is present in the payload, treat it as caller-supplied c
 
 Known H2 headings are matched after trimming and case-folding: `About`, `Required checks`, `Conditionals`, `Paths`, `Ripple effects`, `Commit & PR`, `Out of scope`, and `Caveats`. Their content is preserved verbatim under `profile_context.structured` with snake-case keys. Unknown headings remain only in `profile_context.document.sections`. Nested headings do not become structured fields.
 
-For an authoring check, call `validate_repository_profile` with `profile_markdown`. Inspect `valid`, missing headings and `syntax_issues`; the result is structural advice, not permission or a safety verdict. See the [validation contract](../../../docs/contributing/issue_resolver_profile.md#structural-profile-validation) for line/byte counts and the advisory size limit.
+For an authoring check, call `validate_repository_profile` with `profile_markdown`. Inspect `valid`, missing headings and `syntax_issues`. The result describes the profile's structure and grants no permission or safety guarantee. It includes `line_count` and `byte_size`. Profiles over 8,192 UTF-8 bytes trigger an advisory warning that does not change `valid`.
 
 `profile_context.parse_status` is `ok` when recognized content has no diagnostics, `partial` when recognized content has missing recommended, duplicate or empty known headings, and `empty` when no recognized non-empty content exists. `warnings` describes missing recommended headings, duplicates and empty known sections. When a known H2 is repeated, structured output uses the first occurrence; the generic document retains every occurrence.
 

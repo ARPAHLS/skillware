@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 import importlib.util
 import os
 import re
@@ -271,12 +273,6 @@ class IssueResolverSkill(BaseSkill):
             token = self.credential("GITHUB_TOKEN") or ""
         return token
 
-    def _action(self, params: Dict[str, Any]) -> str:
-        action = (params.get("action") or "prepare").strip().lower()
-        if action not in self._VALID_ACTIONS:
-            return "__invalid__"
-        return action
-
     def _prepare(self, params: Dict[str, Any]) -> Dict[str, Any]:
         issue_url = (params.get("issue_url") or "").strip()
         if not issue_url:
@@ -493,8 +489,13 @@ class IssueResolverSkill(BaseSkill):
         return result
 
     def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        action = self._action(params)
-        if action == "__invalid__":
+        if not isinstance(params, dict):
+            return {"status": "error", "message": "params must be a dictionary."}
+        action = params.get("action", "")
+        if not isinstance(action, str):
+            return {"status": "error", "message": "action must be a string."}
+        action = (action or "prepare").strip().lower()
+        if action not in self._VALID_ACTIONS:
             allowed = ", ".join(sorted(self._VALID_ACTIONS))
             return {
                 "status": "error",
