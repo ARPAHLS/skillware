@@ -24,6 +24,7 @@ from skillware.core.integrity import (
     STATUS_DRIFT,
     STATUS_MISSING,
     STATUS_NEW,
+    STATUS_REMOVED,
     BundleVerdict,
     VerifyReport,
     verify_bundle_fingerprints,
@@ -2196,11 +2197,17 @@ def _print_verify_summary(console: Console, report: VerifyReport) -> None:
         style = ID_STYLE if report.ok else ERROR_STYLE
         console.print(
             f"verify: {report.matched} matched, {report.drifted} drifted, "
-            f"{report.new} untracked, {report.missing} incomplete ({report.lockfile})",
+            f"{report.new} untracked, {report.missing} incomplete, "
+            f"{report.removed} removed ({report.lockfile})",
             style=style,
         )
     for verdict in report.verdicts:
-        if verdict.status in (STATUS_DRIFT, STATUS_NEW, STATUS_MISSING):
+        if verdict.status in (
+            STATUS_DRIFT,
+            STATUS_NEW,
+            STATUS_MISSING,
+            STATUS_REMOVED,
+        ):
             console.print(f"  {verdict.status}: {verdict.bundle_id}", style=ERROR_STYLE)
 
 
@@ -2291,7 +2298,8 @@ def cmd_doctor(
     """Check manifest deps and skill.py import without running execute().
 
     With ``verify`` the selected bundles are also hashed: a lockfile is compared when
-    one exists (drift exits 1), written when it is missing or ``update`` is set.
+    one exists (drift or removed bundles exit 1), written when it is missing or
+    ``update`` is set.
     """
     _apply_active_theme()
     if console is None:

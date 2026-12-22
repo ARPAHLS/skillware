@@ -9,8 +9,10 @@ from skillware.core.integrity import (
     BUNDLE_CORE_FILES,
     LOCKFILE_SCHEMA,
     STATUS_DRIFT,
+    STATUS_MATCH,
     STATUS_MISSING,
     STATUS_NEW,
+    STATUS_REMOVED,
     compute_bundle_fingerprint,
     compute_fingerprints,
     compare_fingerprints,
@@ -179,3 +181,154 @@ def test_verify_reports_digests_without_a_lockfile(tmp_path):
 
     fingerprints = compute_fingerprints(bundles)
     assert fingerprints["office/demo"].digest == report.verdicts[0].digest
+
+
+def test_compare_marks_lockfile_only_bundles_as_removed(tmp_path):
+    bundle_dir = _write_bundle(tmp_path / "skills", "ops/beta")
+    fingerprint = compute_bundle_fingerprint("ops/beta", bundle_dir)
+    stale_digest = "sha256:" + "0" * 64
+    lockfile = {
+        "bundles": {
+            "office/alpha": {"digest": stale_digest, "files": {}},
+            "ops/beta": fingerprint.lockfile_entry(),
+            "ops/zeta": {"digest": stale_digest, "files": {}},
+        }
+    }
+
+    verdicts = compare_fingerprints({"ops/beta": fingerprint}, lockfile)
+
+    assert [(verdict.bundle_id, verdict.status) for verdict in verdicts] == [
+        ("ops/beta", STATUS_MATCH),
+        ("office/alpha", STATUS_REMOVED),
+        ("ops/zeta", STATUS_REMOVED),
+    ]
+    removed = verdicts[1]
+    assert removed.digest == ""
+    assert removed.lockfile_digest == stale_digest
+    assert removed.as_dict() == {
+        "id": "office/alpha",
+        "status": "removed",
+        "digest": "",
+        "lockfile_digest": stale_digest,
+    }
+
+
+def test_compare_combines_matched_new_and_removed(tmp_path):
+    alpha = _write_bundle(tmp_path / "skills", "office/alpha")
+    beta = _write_bundle(tmp_path / "skills", "ops/beta")
+    alpha_print = compute_bundle_fingerprint("office/alpha", alpha)
+    beta_print = compute_bundle_fingerprint("ops/beta", beta)
+    lockfile = {
+        "bundles": {
+            "legacy/gone": {"digest": "sha256:" + "1" * 64, "files": {}},
+            "office/alpha": alpha_print.lockfile_entry(),
+        }
+    }
+
+    verdicts = compare_fingerprints(
+        {"office/alpha": alpha_print, "ops/beta": beta_print}, lockfile
+    )
+
+    by_id = {verdict.bundle_id: verdict.status for verdict in verdicts}
+    assert by_id == {
+        "office/alpha": STATUS_MATCH,
+        "ops/beta": STATUS_NEW,
+        "legacy/gone": STATUS_REMOVED,
+    }
+
+
+def test_compare_prefers_missing_over_removed_for_incomplete_bundle(tmp_path):
+    bundle_dir = _write_bundle(tmp_path / "skills")
+    before = compute_bundle_fingerprint("office/demo", bundle_dir)
+    lockfile = {"bundles": {"office/demo": before.lockfile_entry()}}
+
+    (bundle_dir / "instructions.md").unlink()
+    incomplete = compute_bundle_fingerprint("office/demo", bundle_dir)
+    verdicts = compare_fingerprints({"office/demo": incomplete}, lockfile)
+
+    assert [verdict.status for verdict in verdicts] == [STATUS_MISSING]
+
+
+def test_compare_without_lockfile_or_empty_lockfile_reports_no_removed(tmp_path):
+    bundle_dir = _write_bundle(tmp_path / "skills")
+    fingerprint = compute_bundle_fingerprint("office/demo", bundle_dir)
+    bundles = {"office/demo": fingerprint}
+
+    without_lockfile = compare_fingerprints(bundles, None)
+    empty_lockfile = compare_fingerprints(bundles, {"bundles": {}})
+
+    assert [verdict.status for verdict in without_lockfile] == ["computed"]
+    assert [verdict.status for verdict in empty_lockfile] == [STATUS_NEW]
+    assert compare_fingerprints({}, {"bundles": {}}) == ()
+
+
+def test_compare_marks_all_locked_bundles_removed_when_selection_is_empty(tmp_path):
+    bundle_dir = _write_bundle(tmp_path / "skills")
+    fingerprint = compute_bundle_fingerprint("office/demo", bundle_dir)
+    lockfile = {"bundles": {"office/demo": fingerprint.lockfile_entry()}}
+
+    verdicts = compare_fingerprints({}, lockfile)
+
+    assert [verdict.bundle_id for verdict in verdicts] == ["office/demo"]
+    assert [verdict.status for verdict in verdicts] == [STATUS_REMOVED]
+    assert verdicts[0].lockfile_digest == fingerprint.digest
+
+
+def test_compare_removed_tolerates_malformed_lockfile_entry():
+    verdicts = compare_fingerprints({}, {"bundles": {"office/demo": "not-a-dict"}})
+
+    assert verdicts[0].status == STATUS_REMOVED
+    assert verdicts[0].lockfile_digest is None
+    assert "lockfile_digest" not in verdicts[0].as_dict()
+
+
+def test_verify_reports_removed_bundle_after_deletion(tmp_path):
+    alpha = _write_bundle(tmp_path / "skills", "office/alpha")
+    beta = _write_bundle(tmp_path / "skills", "ops/beta")
+    lockfile = tmp_path / "skills.lock.json"
+    first = verify_bundle_fingerprints(
+        {"office/alpha": alpha, "ops/beta": beta}, lockfile_path=lockfile
+    )
+    assert first.written is True
+
+    report = verify_bundle_fingerprints({"office/alpha": alpha}, lockfile_path=lockfile)
+
+    assert report.written is False
+    assert report.matched == 1
+    assert report.removed == 1
+    assert report.ok is False
+    removed = [
+        verdict for verdict in report.verdicts if verdict.status == STATUS_REMOVED
+    ]
+    assert [verdict.bundle_id for verdict in removed] == ["ops/beta"]
+    assert removed[0].digest == ""
+    assert removed[0].lockfile_digest is not None
+    payload = report.as_dict()
+    assert payload["matched"] == 1
+    assert payload["removed"] == 1
+    assert payload["ok"] is False
+
+
+def test_verify_update_accepts_removed_bundle(tmp_path):
+    alpha = _write_bundle(tmp_path / "skills", "office/alpha")
+    beta = _write_bundle(tmp_path / "skills", "ops/beta")
+    lockfile = tmp_path / "skills.lock.json"
+    verify_bundle_fingerprints(
+        {"office/alpha": alpha, "ops/beta": beta}, lockfile_path=lockfile
+    )
+
+    updated = verify_bundle_fingerprints(
+        {"office/alpha": alpha}, lockfile_path=lockfile, update=True
+    )
+
+    assert updated.written is True
+    assert updated.removed == 0
+    assert updated.ok is True
+    assert set(load_lockfile(lockfile)["bundles"]) == {"office/alpha"}
+
+    rechecked = verify_bundle_fingerprints(
+        {"office/alpha": alpha}, lockfile_path=lockfile
+    )
+    assert rechecked.matched == 1
+    assert rechecked.removed == 0
+    assert rechecked.ok is True

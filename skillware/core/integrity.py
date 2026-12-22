@@ -31,6 +31,7 @@ STATUS_MATCH = "match"
 STATUS_DRIFT = "drift"
 STATUS_NEW = "new"
 STATUS_MISSING = "missing"
+STATUS_REMOVED = "removed"
 
 _IGNORED_DIR_NAMES = frozenset({"__pycache__"})
 _IGNORED_FILE_NAMES = frozenset({".DS_Store"})
@@ -112,9 +113,19 @@ class VerifyReport:
         return self.count(STATUS_MISSING)
 
     @property
+    def removed(self) -> int:
+        """Bundles present in the lockfile but absent from the verified set."""
+        return self.count(STATUS_REMOVED)
+
+    @property
     def ok(self) -> bool:
-        """Return True when nothing drifted and nothing is missing."""
-        return self.drifted == 0 and self.missing == 0 and self.new == 0
+        """Return True when nothing drifted, is missing, is untracked, or was removed."""
+        return (
+            self.drifted == 0
+            and self.missing == 0
+            and self.new == 0
+            and self.removed == 0
+        )
 
     def as_dict(self) -> Dict[str, Any]:
         """Return a JSON-ready representation of the whole report."""
@@ -126,6 +137,7 @@ class VerifyReport:
             "drifted": self.drifted,
             "new": self.new,
             "missing": self.missing,
+            "removed": self.removed,
             "ok": self.ok,
             "bundles": [verdict.as_dict() for verdict in self.verdicts],
         }
@@ -253,7 +265,11 @@ def compare_fingerprints(
     fingerprints: Mapping[str, BundleFingerprint],
     lockfile: Optional[Mapping[str, Any]],
 ) -> Tuple[BundleVerdict, ...]:
-    """Compare computed fingerprints against a loaded lockfile."""
+    """Compare computed fingerprints against a loaded lockfile.
+
+    Lockfile entries without a matching fingerprint on disk are reported as
+    ``removed`` with an empty digest.
+    """
     locked: Mapping[str, Any] = {}
     if lockfile:
         locked = lockfile.get("bundles") or {}
@@ -304,6 +320,20 @@ def compare_fingerprints(
                     lockfile_digest=locked_digest,
                 )
             )
+    if isinstance(locked, Mapping):
+        for bundle_id in sorted(locked):
+            if bundle_id in fingerprints:
+                continue
+            entry = locked.get(bundle_id)
+            locked_digest = entry.get("digest") if isinstance(entry, Mapping) else None
+            verdicts.append(
+                BundleVerdict(
+                    bundle_id=bundle_id,
+                    status=STATUS_REMOVED,
+                    digest="",
+                    lockfile_digest=locked_digest,
+                )
+            )
     return tuple(verdicts)
 
 
@@ -317,7 +347,7 @@ def verify_bundle_fingerprints(
 
     Without a lockfile path this only reports digests. With one, a missing file or
     ``update=True`` writes the lockfile; otherwise the existing lockfile is compared
-    and drift is reported.
+    and drift or removals are reported.
     """
     fingerprints = compute_fingerprints(bundle_dirs, all_files=all_files)
 
