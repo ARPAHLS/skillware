@@ -10,6 +10,9 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **CLI (`doctor --verify`):** Detect bundles present in the lockfile but absent from the verified selection as `removed`, report them in JSON (`verify.removed` and bundle status `removed` with an empty `digest` and preserved `lockfile_digest`) and human output, and fail verification with exit code `1`; incomplete bundles remain `missing` ([#508](https://github.com/ARPAHLS/skillware/issues/508)).
+- **CLI (`doctor --verify`):** Added optional fail-closed HMAC-SHA256 lockfile signing via `SKILLWARE_LOCKFILE_SIGNING_KEY`: `--sign` writes a detached `<lockfile>.sig` over exact lockfile bytes when writing a lockfile (first creation or `--update --sign`), `--verify-sig` verifies it before trusting the lockfile, unsigned lockfiles remain supported by default, and signing writes use same-directory temporary files plus `os.replace` ([#508](https://github.com/ARPAHLS/skillware/issues/508)).
+
 ### Changed
 
 ### Fixed
