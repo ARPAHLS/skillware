@@ -100,18 +100,21 @@ print("Rendered:", result["output_path"], result["slide_count"], "slides")
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("creative/deck_builder")
 skill = bundle["class"]()
 tool = SkillLoader.to_gemini_tool(bundle)
 client = genai.Client()
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Assemble a deck specification into a presentation.",
     config=types.GenerateContentConfig(
         tools=[tool],

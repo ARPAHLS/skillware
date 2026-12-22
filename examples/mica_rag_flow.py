@@ -1,13 +1,19 @@
 import json
+import os
 import re
 
 import google.genai as genai
 from skillware.core.loader import SkillLoader
 from skillware.core.env import load_env_file
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
 
 def main():
     load_env_file()
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     client = genai.Client()
 
     print("[System] Loading MiCA Module (Cognitive/Surgical Mode)...")
@@ -53,7 +59,7 @@ Wait for the response before making your final compliant determination.
             full_content = ""
             print("\n[Agent]: ", end="", flush=True)
             for chunk in client.models.generate_content_stream(
-                model="gemini-3.5-flash-lite",
+                model=model,
                 contents=prompt,
             ):
                 if chunk.text:

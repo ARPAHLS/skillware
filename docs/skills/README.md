@@ -69,7 +69,7 @@ Skills tailored for generating, parsing, and orchestrating large datasets for ma
 
 | Skill | ID | Shape | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **[Synthetic Data Generator](data_engineering/synthetic_generator.md)** | `data_engineering/synthetic_generator` | `atomic` | `0.1.2` (23 Nov 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Generates high-entropy structured synthetic data for model fine-tuning to avoid mode collapse. |
+| **[Synthetic Data Generator](data_engineering/synthetic_generator.md)** | `data_engineering/synthetic_generator` | `atomic` | `0.1.3` (22 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Generates high-entropy structured synthetic data for model fine-tuning to avoid mode collapse. |
 | **[Novelty Extractor](data_engineering/novelty_extractor.md)** | `data_engineering/novelty_extractor` | `atomic` | `0.1.0` (16 Jul 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Filters a text dataset by semantic novelty, retaining only chunks that carry new information above a configurable threshold. |
 | **[Semantic Web Proxy](data_engineering/semantic_web_proxy.md)** | `data_engineering/semantic_web_proxy` | `atomic` | `0.1.0` (5 Sep 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Converts a live web page or raw HTML into token-efficient Markdown, text, or JSON, stripping boilerplate behind an SSRF guard and reporting estimated token savings. |
 | **[Telemetry Normalizer](data_engineering/telemetry_normalizer.md)** | `data_engineering/telemetry_normalizer` | `stream` | `0.1.0` (12 Oct 2026) | [@rin-katsuragi](https://github.com/rin-katsuragi) ([@ARPAHLS](https://github.com/ARPAHLS)) | Normalizes raw sensor telemetry into canonical SI units and W3C SOSA/SSN observations. |
@@ -113,7 +113,7 @@ Observability and guardrails for long-running autonomous agent loops.
 
 | Skill | ID | Shape | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **[Token Limiter](monitoring/token_limiter.md)** | `monitoring/token_limiter` | `middleware` | `1.0.0` (16 Jul 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Deterministic token budget gate that returns CONTINUE, WARN, or FORCE_TERMINATE for host loops. |
+| **[Token Limiter](monitoring/token_limiter.md)** | `monitoring/token_limiter` | `middleware` | `1.0.1` (22 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Deterministic token budget gate that returns CONTINUE, WARN, or FORCE_TERMINATE for host loops. |
 | **[KPI Gate](monitoring/kpi_gate.md)** | `monitoring/kpi_gate` | `middleware` | `0.1.0` (29 Aug 2026) | [@mrmasa88](https://github.com/mrmasa88) ([AO](https://github.com/0x-AO-Protocol)) | Deterministic business-KPI gate evaluating a metrics snapshot against a policy charter with fail-closed findings (issue #317). |
 | **[RPC Health Probe](monitoring/rpc_health_probe.md)** | `monitoring/rpc_health_probe` | `atomic` | `0.1.0` (8 Nov 2026) | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Probe EVM JSON-RPC latency, chain ID, and optional sync lag before agent trades. |
 

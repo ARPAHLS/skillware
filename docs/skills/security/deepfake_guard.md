@@ -127,12 +127,15 @@ print(result["verdict"], result["mrz_valid"])
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-neon")
 bundle = SkillLoader.load_skill("security/deepfake_guard")
 skill = bundle["class"]()
 tool = SkillLoader.to_gemini_tool(bundle)
@@ -140,7 +143,7 @@ client = genai.Client()
 
 mrz = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10"
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=GEMINI_MODEL,
     contents=f"Verify this identity document MRZ for authenticity: {mrz}",
     config=types.GenerateContentConfig(
         tools=[tool],

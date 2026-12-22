@@ -130,6 +130,27 @@ def test_unknown_model_uses_fallback_pricing(skill):
     assert result["cost"]["incurred_usd"] == 5.0
 
 
+@pytest.mark.parametrize(
+    "model_id, expected_usd",
+    [("gemini-helium", 9.0), ("gemini-4-neon", 18.0), ("gemini-3.5-flash-lite", 2.8)],
+)
+def test_current_gemini_models_use_bundled_pricing(skill, model_id, expected_usd):
+    # Gemini 4 Helium / Neon list prices per 1M tokens (#530): 1M input + 1M output.
+    result = skill.execute(
+        {
+            "task_id": f"task-{model_id}",
+            "current_token_count": 2_000_000,
+            "max_allowed_tokens": 4_000_000,
+            "model_id": model_id,
+            "input_tokens": 1_000_000,
+            "output_tokens": 1_000_000,
+        }
+    )
+    assert result["status"] == "ready"
+    assert not any("Unknown model_id" in w for w in result["metadata"]["warnings"])
+    assert result["cost"]["incurred_usd"] == expected_usd
+
+
 def test_turn_id_cache_is_idempotent(skill):
     params = {
         "task_id": "task-cache",

@@ -100,13 +100,15 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("bio/sequence_ops")
 skill = bundle["class"]()
 client = genai.Client()
 tool = SkillLoader.to_gemini_tool(bundle)
 tool_name = SkillLoader._sanitize_gemini_tool_name(bundle["manifest"]["name"])
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=GEMINI_MODEL,
     contents="Translate the DNA sequence ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG to protein.",
     config=types.GenerateContentConfig(
         tools=[tool],

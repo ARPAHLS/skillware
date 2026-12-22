@@ -85,7 +85,7 @@ class SyntheticGeneratorSkill(BaseSkill):
             if provider == "ollama":
                 model_name = "llama3"
             elif provider == "gemini":
-                model_name = "gemini-3.5-flash"
+                model_name = "gemini-helium"
             elif provider == "anthropic":
                 model_name = "claude-haiku-5-5"
 

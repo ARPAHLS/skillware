@@ -14,6 +14,10 @@ import os
 from skillware import SkillContext
 from skillware.core.env import load_env_file
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-helium"
+
 FIREWALL = "security/prompt_injection_firewall"
 TOKEN_LIMITER = "monitoring/token_limiter"
 
@@ -63,7 +67,7 @@ def run_gemini_phase(ctx: SkillContext) -> None:
         "about token budget; use security/prompt_injection_firewall only for "
         "untrusted user text."
     )
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     user_query = (
         "For task_id skill_context_demo, call the token budget tool with "
         "current_token_count 95000 and max_allowed_tokens 100000, then summarize "

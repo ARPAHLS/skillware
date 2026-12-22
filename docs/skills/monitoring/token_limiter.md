@@ -4,7 +4,7 @@
 **Skill ID:** `monitoring/token_limiter`
 **Issuer:** [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `1.0.0` — 16 Jul 2026
+- **Version**: `1.0.1` — 22 Dec 2026
 - **Tier**: `core`
 - **Shape**: `middleware`
 - **Target**: `software`
@@ -70,8 +70,10 @@ Indicative USD rates live in `skills/monitoring/token_limiter/data/model_pricing
 | `gpt-4o-mini` | 0.15 | 0.60 |
 | `claude-3-5-sonnet-latest` | 3.00 | 15.00 |
 | `claude-haiku-4-5-20251001` | 0.80 | 4.00 |
-| `gemini-3.5-flash` | 1.50 | 9.00 |
+| `gemini-4-neon` | 3.00 | 15.00 |
+| `gemini-helium` | 1.50 | 7.50 |
 | `gemini-3.5-flash-lite` | 0.30 | 2.50 |
+| `gemini-3.5-flash` (deprecated) | 1.50 | 9.00 |
 | `deepseek-chat` | 0.27 | 1.10 |
 | Unknown models | Fallback blended 5.00 USD / 1M | |
 

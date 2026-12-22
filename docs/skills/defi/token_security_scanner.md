@@ -147,6 +147,7 @@ print(report["risk_tier"], report["signals"])
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 
@@ -154,6 +155,8 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("defi/token_security_scanner")
 skill = bundle["class"]()
 client = genai.Client()
@@ -161,7 +164,7 @@ tool = SkillLoader.to_gemini_tool(bundle)
 tool_name = SkillLoader._sanitize_gemini_tool_name(bundle["manifest"]["name"])
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents=(
         "Scan Base contract 0x4ed4e862860bed51a9570b96d89af5e1b0efefed "
         "for honeypot and tax risk before I buy."

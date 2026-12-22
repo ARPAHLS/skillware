@@ -478,6 +478,58 @@ def test_mica_examples_avoid_mind_metaphor():
         assert "in your Mind" not in text, name
 
 
+# The deprecated Gemini SDK (`google-generativeai` / `google.generativeai`); `google-genai` replaced it (#97, #530).
+LEGACY_GEMINI_SDK = re.compile(r"google[.\-]generativeai")
+LEGACY_SDK_SCAN_DIRS = (
+    "skillware",
+    "skills",
+    "examples",
+    "docs",
+    "templates",
+    "scripts",
+)
+LEGACY_SDK_SCAN_FILES = (
+    "README.md",
+    "CONTRIBUTING.md",
+    "pyproject.toml",
+    "requirements.txt",
+)
+LEGACY_SDK_SUFFIXES = {".py", ".md", ".toml", ".yaml", ".yml", ".txt", ".cfg", ".ini"}
+
+
+def _without_skill_history(text: str) -> str:
+    """Drop `## Skill history` sections: their rows name past commits, such as the SDK migration."""
+    return re.sub(
+        r"^## Skill history\b.*?(?=^## |\Z)", "", text, flags=re.MULTILINE | re.DOTALL
+    )
+
+
+def test_no_legacy_google_generativeai_sdk():
+    """Code, examples and docs use `google-genai` only; CHANGELOG.md and skill history may name the old SDK (#530)."""
+    paths = [REPO_ROOT / name for name in LEGACY_SDK_SCAN_FILES]
+    for folder in LEGACY_SDK_SCAN_DIRS:
+        paths.extend(
+            path
+            for path in (REPO_ROOT / folder).rglob("*")
+            if path.is_file()
+            and path.suffix in LEGACY_SDK_SUFFIXES
+            and "__pycache__" not in path.parts
+        )
+    hits = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".md":
+            text = _without_skill_history(text)
+        for line in text.splitlines():
+            if LEGACY_GEMINI_SDK.search(line):
+                hits.append(f"{path.relative_to(REPO_ROOT).as_posix()}: {line.strip()}")
+    assert (
+        not hits
+    ), "Use google-genai, not the legacy google-generativeai SDK:\n" + "\n".join(
+        f"  - {item}" for item in hits
+    )
+
+
 def test_export_site_catalog_check():
     """Verify that scripts/export_site_catalog.py runs with zero validation errors."""
     from scripts.export_site_catalog import export_catalog

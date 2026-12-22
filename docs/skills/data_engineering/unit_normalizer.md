@@ -295,13 +295,15 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 bundle = SkillLoader.load_skill("data_engineering/unit_normalizer")
 tool = SkillLoader.to_gemini_tool(bundle)
 skill = bundle["class"]()
 client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Canonicalize these readings to SI: 98.6 F, 15 knots, 1 atm.",
     config=genai.types.GenerateContentConfig(
         system_instruction=bundle["instructions"], tools=[tool]
