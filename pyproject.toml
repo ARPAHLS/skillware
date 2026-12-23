@@ -164,6 +164,8 @@ creative_deck_builder = [
     "pillow",
 ]
 
+data_engineering_evm_explorer_exporter = []
+
 data_engineering_novelty_extractor = [
     "fastembed",
     "numpy",

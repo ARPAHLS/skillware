@@ -1,0 +1,21 @@
+{
+  "name": "EVM Explorer Exporter",
+  "description": "Explorer API or CSV export into canonical EVM transaction rows.",
+  "issuer": {
+    "name": "Hendobox",
+    "email": "henryonyebuchi53@gmail.com",
+    "github": "Hendobox",
+    "org": "ARPAHLS"
+  },
+  "icon": "database",
+  "color": "purple",
+  "ui_schema": {
+    "type": "card",
+    "fields": [
+      {"key": "status", "label": "Status", "type": "status_badge"},
+      {"key": "row_count", "label": "Rows", "type": "number"},
+      {"key": "truncated", "label": "Truncated", "type": "badge"},
+      {"key": "source", "label": "Source", "type": "text"}
+    ]
+  }
+}
