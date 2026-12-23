@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 import pytest
+import requests
 import yaml
 
 from skills.data_engineering.evm_explorer_exporter.skill import (
@@ -323,6 +325,188 @@ def test_unsupported_action(skill):
     result = skill.execute({"action": "score_risk"})
     assert result["status"] == "error"
     assert "parameter validation failed" in result["error"]
+
+
+def test_http_error_never_leaks_api_key_or_address():
+    secret = "SUPERSECRETKEY123"
+
+    def http_get(url, params, timeout_s):
+        del timeout_s
+        response = requests.Response()
+        response.status_code = 403
+        response.reason = "Forbidden"
+        response.url = (
+            f"{url}?module=account&address={params['address']}"
+            f"&apikey={params['apikey']}"
+        )
+        raise requests.HTTPError(
+            f"403 Client Error: Forbidden for url: {response.url}",
+            response=response,
+        )
+
+    skill = EvmExplorerExporterSkill(
+        config={"ETHERSCAN_API_KEY": secret},
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {"action": "fetch_address_txs", "address": _WALLET, "mode": "txlist"}
+    )
+    assert result["status"] == "error"
+    assert "403" in result["error"]
+    blob = json.dumps(result)
+    assert secret not in blob
+    assert _WALLET.lower() not in blob.lower()
+
+
+def test_transport_exception_never_leaks_api_key():
+    secret = "SUPERSECRETKEY123"
+
+    def http_get(url, params, timeout_s):
+        del timeout_s
+        raise requests.ConnectionError(f"failed {url}?apikey={params['apikey']}")
+
+    skill = EvmExplorerExporterSkill(
+        config={"ETHERSCAN_API_KEY": secret},
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {"action": "fetch_address_txs", "address": _WALLET, "mode": "txlist"}
+    )
+    assert result["status"] == "error"
+    assert secret not in json.dumps(result)
+
+
+def test_no_transactions_on_later_page_keeps_rows():
+    def http_get(url, params, timeout_s):
+        del url, timeout_s
+        if int(params["page"]) == 1:
+            return {
+                "status": "1",
+                "result": [
+                    _tx(hash_=f"0x{i}", from_=_WALLET, to=_OTHER, value_wei="1")
+                    for i in range(int(params["offset"]))
+                ],
+            }
+        return {"status": "0", "message": "No transactions found", "result": []}
+
+    skill = EvmExplorerExporterSkill(
+        config={"ETHERSCAN_API_KEY": "test-key"},
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {
+            "action": "fetch_address_txs",
+            "address": _WALLET,
+            "mode": "txlist",
+            "page_offset": 2,
+        }
+    )
+    assert result["status"] == "ok"
+    assert result["truncated"] is False
+    assert result["pages_fetched"] == 2
+    assert result["row_count"] == 2
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", "sNaN"])
+def test_non_finite_explorer_values_become_zero(bad):
+    def http_get(url, params, timeout_s):
+        del url, params, timeout_s
+        return {
+            "status": "1",
+            "result": [_tx(hash_="0xbad", from_=_WALLET, to=_OTHER, value_wei=bad)],
+        }
+
+    skill = EvmExplorerExporterSkill(
+        config={"ETHERSCAN_API_KEY": "test-key"},
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {"action": "fetch_address_txs", "address": _WALLET, "mode": "txlist"}
+    )
+    assert result["status"] == "ok"
+    assert result["rows"][0]["value"] == "0"
+
+
+def test_huge_token_decimal_is_clamped():
+    def http_get(url, params, timeout_s):
+        del url, params, timeout_s
+        return {
+            "status": "1",
+            "result": [
+                _tx(
+                    hash_="0xhuge",
+                    from_=_OTHER,
+                    to=_WALLET,
+                    value_wei="1000",
+                    contract="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    token_decimal="999999999",
+                )
+            ],
+        }
+
+    skill = EvmExplorerExporterSkill(
+        config={"ETHERSCAN_API_KEY": "test-key"},
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {"action": "fetch_address_txs", "address": _WALLET, "mode": "tokentx"}
+    )
+    assert result["status"] == "ok"
+    assert result["rows"][0]["value"] == "0"
+
+
+def test_parse_csv_non_finite_values(tmp_path):
+    csv_path = tmp_path / "bad.csv"
+    csv_path.write_text(
+        "Txhash,UnixTimestamp,From,To,Value,TokenDecimal\n"
+        f"0x1,1704067200,{_WALLET},{_OTHER},Infinity,18\n"
+        f"0x2,1704067200,{_WALLET},{_OTHER},NaN,18\n"
+        f"0x3,1704067200,{_WALLET},{_OTHER},1000000000000000000,999999\n",
+        encoding="utf-8",
+    )
+    skill = EvmExplorerExporterSkill(page_interval_s=0.0)
+    result = skill.execute(
+        {"action": "parse_csv", "path": str(csv_path), "address": _WALLET}
+    )
+    assert result["status"] == "ok"
+    assert [row["value"] for row in result["rows"]] == ["0", "0", "0"]
+    assert "NaN" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("params", ["fetch", ["action"], 42])
+def test_non_dict_params_return_error(skill, params):
+    result = skill.execute(params)
+    assert result["status"] == "error"
+    assert "params must be an object" in result["error"]
+
+
+def test_credential_fn_is_forwarded():
+    seen = []
+
+    def credential_fn(key):
+        seen.append(key)
+        return "from-fn" if key == "ETHERSCAN_API_KEY" else None
+
+    def http_get(url, params, timeout_s):
+        del url, timeout_s
+        assert params["apikey"] == "from-fn"
+        return {"status": "1", "result": []}
+
+    skill = EvmExplorerExporterSkill(
+        credential_fn=credential_fn,
+        http_get=http_get,
+        page_interval_s=0.0,
+    )
+    result = skill.execute(
+        {"action": "fetch_address_txs", "address": _WALLET, "mode": "txlist"}
+    )
+    assert result["status"] == "ok"
+    assert "ETHERSCAN_API_KEY" in seen
 
 
 def test_verify_report_hash_detects_tamper(skill):

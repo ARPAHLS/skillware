@@ -27,6 +27,7 @@ _DEFAULT_PAGE_OFFSET = 1000
 _HARD_PAGE_OFFSET = 1000
 _DEFAULT_TIMEOUT_S = 15.0
 _MIN_PAGE_INTERVAL_S = 0.2
+_MAX_TOKEN_DECIMALS = 77
 
 _MODE_TO_ACTION = {
     "txlist": "txlist",
@@ -41,11 +42,12 @@ class EvmExplorerExporterSkill(BaseSkill):
     def __init__(
         self,
         config: Optional[Dict[str, Any]] = None,
+        credential_fn: Optional[Callable[[str], Optional[str]]] = None,
         *,
         http_get: Optional[HttpGetter] = None,
         page_interval_s: float = _MIN_PAGE_INTERVAL_S,
     ):
-        super().__init__(config=config)
+        super().__init__(config=config, credential_fn=credential_fn)
         self._session = requests.Session()
         self._http_get = http_get or self._default_http_get
         self._page_interval_s = max(0.0, float(page_interval_s))
@@ -60,6 +62,8 @@ class EvmExplorerExporterSkill(BaseSkill):
         params: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        if params is not None and not isinstance(params, dict):
+            return {"status": "error", "error": "params must be an object."}
         payload = dict(params or {})
         payload.update(kwargs)
         try:
@@ -162,7 +166,7 @@ class EvmExplorerExporterSkill(BaseSkill):
             except Exception as exc:
                 return {
                     "status": "error",
-                    "error": f"Explorer request failed: {exc}",
+                    "error": self._safe_request_error(exc),
                     "chain": chain,
                     "pages_fetched": pages_fetched,
                     "truncated": truncated,
@@ -174,18 +178,11 @@ class EvmExplorerExporterSkill(BaseSkill):
             result = data.get("result")
 
             if status != "1":
-                if page == 1 and "no transactions found" in message:
-                    return self._ok_export(
-                        rows=[],
-                        truncated=False,
-                        pages_fetched=pages_fetched,
-                        chain=chain,
-                        address=address,
-                        mode=mode,
-                        source="explorer",
-                    )
+                if "no transactions found" in message:
+                    break
                 # Etherscan sometimes returns result as a string error detail.
                 detail = result if isinstance(result, str) else message
+                detail = self._scrub_secrets(str(detail), api_key, address)
                 return {
                     "status": "error",
                     "error": f"Explorer returned status={status!r}: {detail}",
@@ -506,6 +503,28 @@ class EvmExplorerExporterSkill(BaseSkill):
             raise ValueError("Explorer response was not a JSON object.")
         return payload
 
+    @staticmethod
+    def _safe_request_error(exc: Exception) -> str:
+        """Describe a transport failure without the request URL (it carries apikey)."""
+        if isinstance(exc, requests.HTTPError) and exc.response is not None:
+            reason = exc.response.reason or ""
+            return f"Explorer request failed: HTTP {exc.response.status_code} {reason}".rstrip()
+        if isinstance(exc, requests.Timeout):
+            return "Explorer request failed: timeout"
+        if isinstance(exc, requests.ConnectionError):
+            return "Explorer request failed: connection error"
+        if isinstance(exc, requests.RequestException):
+            return f"Explorer request failed: {type(exc).__name__}"
+        return f"Explorer request failed: {type(exc).__name__}"
+
+    @staticmethod
+    def _scrub_secrets(text: str, *secrets: str) -> str:
+        for secret in secrets:
+            if secret:
+                text = text.replace(secret, "[redacted]")
+                text = text.replace(secret.lower(), "[redacted]")
+        return text
+
     def _skill_version(self) -> str:
         try:
             return str(self.manifest.get("version") or "0.0.0")
@@ -595,13 +614,21 @@ class EvmExplorerExporterSkill(BaseSkill):
         if raw is None or raw == "":
             return None
         try:
-            return Decimal(str(raw).replace(",", "").strip())
+            value = Decimal(str(raw).replace(",", "").strip())
         except (InvalidOperation, ValueError):
             return None
+        return value if value.is_finite() else None
 
     @staticmethod
     def _format_decimal(value: Decimal) -> str:
-        quantized = value.quantize(Decimal("0.000000000000000001"), rounding=ROUND_DOWN)
+        if not value.is_finite():
+            return "0"
+        try:
+            quantized = value.quantize(
+                Decimal("0.000000000000000001"), rounding=ROUND_DOWN
+            )
+        except InvalidOperation:
+            return "0"
         text = format(quantized, "f")
         if "." in text:
             text = text.rstrip("0").rstrip(".")
@@ -612,8 +639,9 @@ class EvmExplorerExporterSkill(BaseSkill):
             amount = Decimal(str(raw or "0"))
         except (InvalidOperation, ValueError):
             return "0"
-        if decimals < 0:
-            decimals = 0
+        if not amount.is_finite():
+            return "0"
+        decimals = max(0, min(_MAX_TOKEN_DECIMALS, decimals))
         scale = Decimal(10) ** decimals
         try:
             return self._format_decimal(amount / scale)
