@@ -10,6 +10,8 @@ This document is written **for you**, the contributing agent. Read it before you
 
 ---
 
+Use the [repository profile guide](issue_resolver_profile.md) to preview local checks before planning. Only report a check as passed after observing its result.
+
 ## Navigation
 
 - [How you should operate](#how-you-should-operate)

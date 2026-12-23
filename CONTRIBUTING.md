@@ -545,6 +545,7 @@ By submitting a Pull Request to this project, you explicitly certify, represent,
 | [API keys for skills](docs/usage/api_keys.md) | Configuring credentials for skills that call external services |
 | [SkillContext reference](docs/usage/skill_context.md) | Multi-skill host sessions, wire-schema adapters, auto-healing dispatch, stateless prompt caching, and audit hooks |
 | [Agent Contribution Workflow](docs/contributing/ai_native_workflow.md) | Workflow written for contributing agents; operators supervise |
+| [Repository profile guide](docs/contributing/issue_resolver_profile.md) | Adapt a template and preview repository checks offline |
 | [Glossary](docs/glossary.md) | Canonical terms (operator, host agent, skill bundle, anatomy roles) |
 | [Inclusive language](docs/contributing/inclusive-language.md) | Khronos-aligned wording; exceptions |
 | [TESTING.md](docs/TESTING.md) | Black, Flake8, Pytest, local CI parity |
