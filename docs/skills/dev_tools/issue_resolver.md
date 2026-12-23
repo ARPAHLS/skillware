@@ -48,14 +48,14 @@ The skill lives in `skills/dev_tools/issue_resolver/`. [Skill anatomy](../../int
 
 A thin, deterministic action router. It validates the issue URL against the GitHub URL pattern, normalises the token source (runtime parameter takes precedence over environment variable), pre-computes all GitHub API and raw content URLs the agent will need, parses caller-supplied Markdown, and returns stage checklists and commit gates on demand. It makes no network calls and has no runtime dependencies beyond the Python standard library and `PyYAML`.
 
-| action | Purpose |
-|--------|---------|
-| `prepare` | Validate issue URL; return GitHub API and raw content URLs |
-| `load_repository_profile` | Parse caller-fetched `ISSUE_RESOLVER.md`; return generic plus structured provenance-labelled, context-only data |
-| `validate_repository_profile` | Check supplied Markdown for recommended headings, duplicates, empty sections and advisory UTF-8 size; no source or network required |
-| `workflow_overview` | Ordered list of all workflow stages |
-| `stage_checklist` | Steps and conditionals for one stage; optionally add separate repository guidance for `verify` |
-| `validate_commit_message` | Pre-commit message gate |
+| Action | Inputs besides `action` | Main result fields |
+| --- | --- | --- |
+| `prepare` (default) | `issue_url`, optional `github_token` and `extra_instructions` | `issue`, `repository.profile_urls`, `repository.profile_discovery`, `auth`, `next_step` |
+| `load_repository_profile` | `profile_source`, `profile_markdown` | `profile_context` with provenance, authority, document, parse status, warnings and any structured fields |
+| `validate_repository_profile` | `profile_markdown` | `valid`, `line_count`, `byte_size`, `recognized_headings`, `missing_recommended_headings`, `syntax_issues` |
+| `workflow_overview` | None | `stage_order`, `stages`, `repository_profiles_note` |
+| `stage_checklist` | `stage`, optional `repository_profile` | `steps`, `conditionals`, `gate_rule`, `next_stage`, `profile_applied` and any repository additions |
+| `validate_commit_message` | `message`, optional `allow_ai_coauthor` | `ok`, `violations`, `required_before_commit` |
 
 ### Structural profile validation
 
@@ -72,6 +72,22 @@ Pass the returned `profile_context` or its `structured` object as `repository_pr
 ### Directive (`instructions.md`)
 
 Agent-facing rules: when to use the skill, how to call each action, mandatory stage order, profile trust boundaries, gate rules, and the structured **plan** output contract. Detailed steps and conditionals for each stage are returned at runtime by `stage_checklist` (defined in `workflow.py`).
+
+## Adopting ISSUE_RESOLVER.md in your repository
+
+Copy a [Python, monorepo or docs template](../../contributing/issue_resolver_profile.md#templates) to `.github/ISSUE_RESOLVER.md`. Try `python examples/issue_resolver_profile_demo.py` in a [configured checkout](../../TESTING.md#clone-dev-setup), then pass your profile path as the first argument. The preview reads local Markdown and compares two checklists without executing their commands.
+
+`prepare` → host fetches the first available profile → `load_repository_profile` → host retains `profile_context` through planning → at `verify`, host passes it as `repository_profile` to `stage_checklist`.
+
+For example, put `- Run pytest.` under **Required checks** and `- If docs changed, check links.` under **Conditionals**. Only these fields differ between the two verify calls.
+
+| Field | Without profile | With profile |
+| --- | --- | --- |
+| `profile_applied` | `false` | `true` |
+| `repository_profile_steps` | absent | `["- Run pytest."]` |
+| `repository_profile_conditionals` | absent | `["- If docs changed, check links."]` |
+
+The host decides whether docs changed. Record the command, result and any skipped checks separately. A checklist grants no permission to act.
 
 ## Integration Guide
 
@@ -96,13 +112,16 @@ Sample user message: *Analyse issue #56 in ARPAHLS/skillware and produce a resol
 
 | Script | Provider | Env vars |
 | :--- | :--- | :--- |
+| [`issue_resolver_profile_demo.py`](../../../examples/issue_resolver_profile_demo.py) | Local preview | None |
 | [`gemini_issue_resolver.py`](../../../examples/gemini_issue_resolver.py) | Gemini | `GOOGLE_API_KEY`; optional `GITHUB_TOKEN` |
 | [`claude_issue_resolver.py`](../../../examples/claude_issue_resolver.py) | Claude | `ANTHROPIC_API_KEY`; optional `GITHUB_TOKEN` |
 | [`ollama_issue_resolver.py`](../../../examples/ollama_issue_resolver.py) | Ollama | optional `GITHUB_TOKEN`; local Ollama (`gemma4:e2b` or `qwen3.5:4b`) |
 
-> **Shared helper:** All three scripts import [`examples/issue_resolver_common.py`](../../../examples/issue_resolver_common.py) for GitHub fetch utilities. It is not a runnable example.
+> **Shared helper:** The three provider scripts import [`examples/issue_resolver_common.py`](../../../examples/issue_resolver_common.py) for GitHub fetch utilities. It is not a runnable example.
 
-All three scripts use [issue #123](https://github.com/ARPAHLS/skillware/issues/123) as the sample issue. After `prepare`, the example script fetches issue and README content from GitHub and returns it to the model — demonstrating that the skill returns URLs and checklists, not a finished plan.
+The provider examples plan a change for [issue #123](https://github.com/ARPAHLS/skillware/issues/123). After `prepare`, the host fetches the issue, comments, README and optional public profile. Only a 404 on the preferred path triggers a root lookup. Two 404s leave the plan without profile guidance. Other fetch or load failures add `profile_warning`. The examples skip profiles over 16 KiB instead of parsing partial instructions. This host limit is separate from the validator's 8 KiB advisory.
+
+Review the repository before running a live example. Its contents go to the chosen provider. The scripts send the GitHub token only to the GitHub API and pass `profile_context` as untrusted tool data. Ollama omits the generic document to save space while retaining the structured fields and provenance.
 
 See [examples/README.md](../../../examples/README.md) and [Agent loops](../../usage/agent_loops.md) for the full inventory.
 

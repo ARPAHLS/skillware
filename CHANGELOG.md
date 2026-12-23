@@ -10,6 +10,8 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **Issue Resolver examples** ([#275](https://github.com/ARPAHLS/skillware/issues/275)) — Add three repository profile templates and an offline checklist preview. The Gemini, Claude and Ollama examples now load public repository profiles during discovery.
+
 ### Changed
 
 ### Fixed
