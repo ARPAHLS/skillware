@@ -120,6 +120,7 @@ ctx_safe = SkillContext(allow_hardware_execution=False)
 | Pattern | Script |
 | :--- | :--- |
 | Stateless prompt caching (offline multi-provider) | [`prompt_caching_demo.py`](../../examples/prompt_caching_demo.py) |
+| Dynamic skill routing (`dev_tools/skill_advisor` -> `SkillContext`) | [`skill_advisor_demo.py`](../../examples/skill_advisor_demo.py) |
 | `SkillContext` + optional Gemini loop | [`skill_context_gemini_loop.py`](../../examples/skill_context_gemini_loop.py) |
 | Async tool loop + `SkillContext.aexecute` | [`async_tool_loop.py`](../../examples/async_tool_loop.py) |
 | Named chain (`run_chain`, local) | [`sanitize_input_chain_demo.py`](../../examples/sanitize_input_chain_demo.py) |
@@ -233,6 +234,7 @@ the address book.
 | `data_engineering/telemetry_normalizer` | `telemetry_normalizer_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `data_engineering/unit_normalizer` | `unit_normalizer_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `dev_tools/issue_resolver` | `issue_resolver_profile_demo.py` | `gemini_issue_resolver.py` | `claude_issue_resolver.py` | (catalog page) | (catalog page) | `ollama_issue_resolver.py` |
+| `dev_tools/skill_advisor` | `skill_advisor_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `wellness/mental_coach` | `mental_coach_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `linguistics/korean_slang` | `korean_slang_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `defi/evm_reader` | `evm_reader_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |

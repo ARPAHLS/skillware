@@ -125,7 +125,7 @@ Skillware/
 
 ## Supported Agent Skill Categories
 
-33 curated skills across 14 categories (sorted by skill count, then alphabetically). Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Crawl map: [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md).
+34 curated skills across 14 categories (sorted by skill count, then alphabetically). Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Crawl map: [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md).
 
 | Category | Skills | Description |
 | :--- | :---: | :--- |
@@ -137,9 +137,9 @@ Skillware/
 | [Office](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/office/README.md) | 3 | Documents, desktop work, and productivity automation |
 | [Security](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/security/README.md) | 3 | Defenses for untrusted input reaching logical systems |
 | [Creative](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/creative/README.md) | 2 | Image processing, media editing, and creative utilities |
+| [Dev Tools](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/dev_tools/README.md) | 2 | Developer workflows, skill routing, repo tooling, and coding |
 | [Optimization](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/optimization/README.md) | 2 | Middleware, efficiency, and token economics |
 | [Bio](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/bio/README.md) | 1 | Life sciences, bioinformatics, genomics, and biotechnology |
-| [Dev Tools](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/dev_tools/README.md) | 1 | Developer workflows, repo tooling, and coding |
 | [Linguistics](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/linguistics/README.md) | 1 | Language adapters and internet-register lexicons |
 | [Networking](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/networking/README.md) | 1 | Egress proxy rotation, multi-region inspection, and transport middleware |
 | [Wellness](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/wellness/README.md) | 1 | Coaching guardrails and mental health support |

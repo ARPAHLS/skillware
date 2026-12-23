@@ -23,6 +23,18 @@ EXAMPLES_DIR = REPO_ROOT / "examples"
 # Tuple format: (script_filename, [expected_output_substrings])
 LOCAL_EXECUTE_SMOKE_SCRIPTS: List[Tuple[str, List[str]]] = [
     (
+        "skill_advisor_demo.py",
+        [
+            "dev_tools/skill_advisor Offline Router Demo",
+            "Registry health: ok",
+            "Single-intent recommend: security/prompt_injection_firewall",
+            "Out-of-scope query: abstained=True",
+            "Multi-step plan_chain: resolved 2/2 steps",
+            "Mounted SkillContext with 2 skills",
+            "Skill advisor router demo completed successfully.",
+        ],
+    ),
+    (
         "issue_resolver_profile_demo.py",
         [
             "Structurally valid: True",
