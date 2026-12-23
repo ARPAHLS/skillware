@@ -94,6 +94,7 @@ with unchanged `SkillLoader.load_skill("<category>/<skill_name>")` IDs.
 
 - [Dev Tools hub](skills/dev_tools/README.md)
 - [`dev_tools/issue_resolver`](skills/dev_tools/issue_resolver.md)
+- [`dev_tools/skill_advisor`](skills/dev_tools/skill_advisor.md)
 
 ### Finance
 

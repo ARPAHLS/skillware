@@ -105,6 +105,7 @@ Skills that assist developers in understanding codebases, planning changes, and 
 | Skill | ID | Shape | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **[Issue Resolver](dev_tools/issue_resolver.md)** | `dev_tools/issue_resolver` | `workflow` | `0.4.0` (20 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | GitHub issue URL prep, optional caller-fetched repository profiles, nine-stage agent workflow, conditional verify/commit gates, and commit-message validation. |
+| **[Skill Advisor](dev_tools/skill_advisor.md)** | `dev_tools/skill_advisor` | `atomic` | `0.1.0` (23 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Offline intent-to-skill discovery, readiness probing, multi-step goal routing (`plan_chain`), schema inspection, and `SkillContext` handoff specs. |
 
 ## Monitoring
 Observability and guardrails for long-running autonomous agent loops.

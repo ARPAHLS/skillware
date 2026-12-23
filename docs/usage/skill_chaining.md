@@ -238,7 +238,7 @@ masked = ctx.execute(
 
 See `examples/kyc_authenticity_chain_demo.py`.
 
-The host can also **choose skills dynamically** (e.g. route to `monitoring/token_limiter` when a budget flag is set) without YAML — same pattern: `ctx.execute(skill_id, params)`.
+The host can also **choose skills dynamically** (e.g. route to `monitoring/token_limiter` when a budget flag is set, or delegate intent-to-skill planning to [`dev_tools/skill_advisor`](../skills/dev_tools/skill_advisor.md) `plan_chain` to discover matching named chains and assemble a `SkillContext` spec — see [`examples/skill_advisor_demo.py`](../../examples/skill_advisor_demo.py)) without hardcoding YAML — same pattern: `ctx.execute(skill_id, params)`.
 
 ### Still using SkillLoader directly
 
