@@ -409,6 +409,9 @@ Check whether skills are valid and can load in the current environment — Manif
     skillware doctor --verify
     skillware doctor --verify --lockfile skills.lock.json
     skillware doctor --verify --lockfile skills.lock.json --update
+    skillware doctor --verify --lockfile skills.lock.json --sign
+    skillware doctor --verify --lockfile skills.lock.json --update --sign
+    skillware doctor --verify --lockfile skills.lock.json --verify-sig
 
 #### Arguments and flags
 
@@ -424,6 +427,8 @@ Check whether skills are valid and can load in the current environment — Manif
 | `--lockfile <path>` | Bundle lockfile: written when absent (or with `--update`), compared when present |
 | `--update` | Rewrite the lockfile even though it exists; requires `--lockfile` |
 | `--all-files` | Hash every file in the bundle instead of the four core files |
+| `--sign` | With `--lockfile`: write a detached `<lockfile>.sig` HMAC-SHA256 signature using `SKILLWARE_LOCKFILE_SIGNING_KEY` (requires a new lockfile or `--update`) |
+| `--verify-sig` | With `--lockfile`: verify `<lockfile>.sig` before trusting the lockfile; fails closed on any missing or invalid signature material |
 
 **SCHEMA** validates the manifest against the Manifest v2 JSON Schema and tag governance policy. **DEPS** validates manifest `requirements`. **LOAD** imports `skill.py`; skipped (`—`) when **DEPS** fails. **ENVS** checks required manifest `env_vars` via `EnvSecretProvider` (your shell, `.env`, or CI secrets — see [API keys](api_keys.md)). Skills with no `env_vars` show `—`.
 
@@ -446,11 +451,28 @@ By default the hashed files are `manifest.yaml`, `skill.py`, `instructions.md`, 
     skillware doctor --verify --lockfile skills.lock.json             # compare on later runs
     skillware doctor --verify --lockfile skills.lock.json --update    # accept reviewed changes
 
-A run with `--lockfile` writes the lockfile when the file does not exist yet (or when `--update` is passed) and compares against it otherwise. Comparison statuses are `match`, `drift` (content changed), `new` (bundle absent from the lockfile), and `missing` (a core bundle file is absent). Exit code is `1` when anything drifted, is untracked, or is incomplete, and `0` otherwise, so `--verify --lockfile ...` works as a CI gate next to `--json`.
+A run with `--lockfile` writes the lockfile when the file does not exist yet (or when `--update` is passed) and compares against it otherwise. Comparison statuses are `match`, `drift` (content changed), `new` (bundle absent from the lockfile), `missing` (a core bundle file is absent), and `removed` (a locked bundle is absent from the selected bundle set; its verdict has an empty `digest` and keeps `lockfile_digest`). Exit code is `1` when anything drifted, is untracked, is incomplete, or was removed, and `0` otherwise, so `--verify --lockfile ...` works as a CI gate next to `--json`.
 
-With `--json`, the payload gains a `verify` object: `enabled`, `lockfile`, `written`, `matched`, `drifted`, `new`, `missing`, `ok`, and `bundles[]` (`id`, `status`, `digest`, and `lockfile_digest` when known). `healthy` is true only when the diagnostic table and the verification both pass, so a pipeline can read one field.
+With `--json`, the payload gains a `verify` object: `enabled`, `lockfile`, `written`, `matched`, `drifted`, `new`, `missing`, `removed`, `ok`, and `bundles[]` (`id`, `status`, `digest`, and `lockfile_digest` when known). When `--sign` or `--verify-sig` is used, `verify` also includes `signature` (`enabled`, `ok`, `status`, `algorithm`, `sig_file`, `detail`). `healthy` is true only when the diagnostic table and the verification both pass, so a pipeline can read one field.
 
 The lockfile is a JSON file with a `schema` of `skillware-lockfile/1`, a `generated_at` timestamp, and a `bundles` map from skill ID to `{digest, files}`. Commit it and let CI run `--verify` without `--update`; regenerate it deliberately when a bundle changes. Line endings are part of the digest, so generate the lockfile on the same platform as the check (CI, not a mixed local checkout).
+
+#### Lockfile signing (`--sign`, `--verify-sig`)
+
+Lockfile signing is optional and uses only the Python standard library: HMAC-SHA256 (`hmac` + `hashlib`) with a shared secret read from `SKILLWARE_LOCKFILE_SIGNING_KEY` through `EnvSecretProvider` (surrounding whitespace is trimmed; unset or empty means no key). No new dependency or lockfile schema change is required, and unsigned lockfiles remain fully supported by default. HMAC is a shared-secret integrity check, not a statement of author identity; Ed25519 or Sigstore can be layered on later if public-key provenance is needed.
+
+    export SKILLWARE_LOCKFILE_SIGNING_KEY="your-shared-secret"
+    skillware doctor --verify --lockfile skills.lock.json --sign
+    skillware doctor --verify --lockfile skills.lock.json --update --sign
+    skillware doctor --verify --lockfile skills.lock.json --verify-sig
+
+The detached signature is written to `<lockfile>.sig` (for example `skills.lock.json.sig`) as ASCII text `hmac-sha256:<64 lowercase hex>\n`, computed over the exact raw bytes of the lockfile with no JSON canonicalization. The verifier accepts one optional LF or CRLF terminator and rejects other deviations (uppercase hex, extra whitespace, wrong algorithm). Because line endings are part of the lockfile bytes, regenerate the signature on the same platform as the check.
+
+- `--sign` requires `--lockfile` and applies only when a lockfile is written: a missing lockfile or `--update --sign`. If the lockfile already exists without `--update`, the command exits `2`. A missing or empty signing key fails closed with exit `1` and writes nothing. An unsigned write removes any stale `<lockfile>.sig`; lockfile and signature writes use same-directory temporary files plus `os.replace`, and a failed signing write fails closed.
+- `--verify-sig` requires `--lockfile` and checks the signature before parsing or trusting the lockfile. It never creates a lockfile. Missing key, missing lockfile, missing signature, malformed signature, and HMAC mismatch all fail closed with exit `1` (`signature.status` is `missing_key`, `missing_lockfile`, `missing_signature`, `malformed_signature`, or `mismatch`; `verify.ok` and `healthy` are false). `--verify-sig` cannot be combined with `--sign` or `--update`, and `--sign` and `--verify-sig` are mutually exclusive (exit `2`).
+- On success, `signature.status` is `signed` for a write and `valid` for verification with `signature.ok=true`. Human output adds one line: `signature: signed (hmac-sha256, <sig path>)` or `signature: valid (...)`, or `signature error: <status>: <detail>` on failure. Plain unsigned runs do not include `signature` in JSON and emit no signature line.
+
+Rotate the shared secret with `--update --sign` so the lockfile and signature are rewritten together.
 
 Interactive menu: **`5` / `doctor`**.
 
