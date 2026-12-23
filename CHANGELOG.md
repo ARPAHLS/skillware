@@ -11,6 +11,9 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 ### Added
 
 - **Skill (`data_engineering/evm_explorer_exporter` v0.1.0):** Paginate Etherscan-class `txlist` / `tokentx` / `internal` (or parse operator CSV via `kb/explorers/`) into canonical transaction rows with truncation flags and `provenance.report_hash` for `finance/wallet_screening` v2 — no forensic scoring ([#518](https://github.com/ARPAHLS/skillware/issues/518)).
+- **CLI (`doctor --verify`):** Detect bundles present in the lockfile but absent from the verified selection as `removed`, report them in JSON (`verify.removed` and bundle status `removed` with an empty `digest` and preserved `lockfile_digest`) and human output, and fail verification with exit code `1`; incomplete bundles remain `missing` ([#508](https://github.com/ARPAHLS/skillware/issues/508)).
+- **CLI (`doctor --verify`):** Added optional fail-closed HMAC-SHA256 lockfile signing via `SKILLWARE_LOCKFILE_SIGNING_KEY`: `--sign` writes a detached `<lockfile>.sig` over exact lockfile bytes when writing a lockfile (first creation or `--update --sign`), `--verify-sig` verifies it before trusting the lockfile, unsigned lockfiles remain supported by default, and signing writes use same-directory temporary files plus `os.replace` ([#508](https://github.com/ARPAHLS/skillware/issues/508)).
+- **Issue Resolver examples** ([#275](https://github.com/ARPAHLS/skillware/issues/275)) — Add three repository profile templates and an offline checklist preview. The Gemini, Claude and Ollama examples now load public repository profiles during discovery.
 
 ### Changed
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """
 Shared helpers for dev_tools/issue_resolver agent-loop examples.
 
@@ -7,10 +8,14 @@ issue context after ``prepare`` to demonstrate the two-phase pattern agents foll
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional
+
+# Bound input to the examples without silently parsing a truncated checklist.
+MAX_PROFILE_BYTES = 16 * 1024
 
 
 def _github_get(url: str, token: Optional[str] = None) -> Any:
@@ -37,6 +42,45 @@ def _raw_get(url: str, limit: int = 8000) -> str:
             return response.read().decode()[:limit]
     except urllib.error.HTTPError:
         return ""
+
+
+def _load_profile(skill: Any, urls: list[str]) -> Dict[str, Any]:
+    """Try the legacy path only when the preferred profile is absent."""
+    for url in urls:
+        try:
+            # Public raw content only. Keep the GitHub API token off this request.
+            with urllib.request.urlopen(url, timeout=10) as response:
+                if response.status != 200:
+                    return {"profile_warning": "Unexpected profile response."}
+                data = response.read(MAX_PROFILE_BYTES + 1)
+                if len(data) > MAX_PROFILE_BYTES:
+                    return {
+                        "profile_warning": "Profile exceeds the 16 KiB example limit."
+                    }
+                # A bounded read can return at EOF with Content-Length bytes still owed.
+                if response.length:
+                    return {"profile_warning": "Profile response was incomplete."}
+            markdown = data.decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            return {"profile_warning": f"Profile request failed (HTTP {exc.code})."}
+        except UnicodeDecodeError:
+            return {"profile_warning": "Profile is not valid UTF-8."}
+        except (OSError, http.client.HTTPException):
+            return {"profile_warning": "Could not fetch the profile."}
+
+        loaded = skill.execute(
+            {
+                "action": "load_repository_profile",
+                "profile_source": url,
+                "profile_markdown": markdown,
+            }
+        )
+        if loaded["status"] == "ready":
+            return {"profile_context": loaded["profile_context"]}
+        return {"profile_warning": loaded["message"]}
+    return {}
 
 
 def enrich_prepare_result(
@@ -69,10 +113,14 @@ def slim_for_local_model(
     max_body: int = 4000,
     max_readme: int = 3000,
 ) -> Dict[str, Any]:
-    """Trim large GitHub payloads for smaller local models."""
+    """Trim excerpts and avoid repeating structured profile text in the document."""
     if "agent_fetched_context" not in result:
         return result
     slim = dict(result)
+    if "profile_context" in slim:
+        slim["profile_context"] = {
+            k: v for k, v in slim["profile_context"].items() if k != "document"
+        }
     ctx = dict(slim["agent_fetched_context"])
     issue = ctx.get("issue")
     if isinstance(issue, dict) and isinstance(issue.get("body"), str):
@@ -98,8 +146,9 @@ def execute_skill(
 ) -> Dict[str, Any]:
     """Run skill.execute and enrich prepare results like the agent loops do."""
     result = skill.execute(arguments)
-    if result.get("action") == "prepare":
+    if result.get("action") == "prepare" and result.get("status") == "ready":
         result = enrich_prepare_result(result, github_token)
+        result.update(_load_profile(skill, result["repository"]["profile_urls"]))
         if slim:
             result = slim_for_local_model(result)
     return result

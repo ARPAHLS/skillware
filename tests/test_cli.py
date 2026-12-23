@@ -2208,3 +2208,746 @@ def test_main_doctor_verify_flags_are_parsed(monkeypatch, tmp_path):
     finally:
         monkeypatch.setattr(sys, "argv", sys.argv)
     assert lockfile.is_file()
+
+
+def test_cmd_doctor_verify_reports_removed_bundle(tmp_path, monkeypatch, capsys):
+    import json
+    import shutil
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    written = json.loads(capsys.readouterr().out)
+    assert {bundle["id"] for bundle in written["verify"]["bundles"]} == {
+        "office/alpha",
+        "ops/beta",
+    }
+
+    shutil.rmtree(beta)
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["healthy"] is False
+    verify = payload["verify"]
+    assert verify["enabled"] is True
+    assert verify["written"] is False
+    assert verify["matched"] == 1
+    assert verify["drifted"] == 0
+    assert verify["new"] == 0
+    assert verify["missing"] == 0
+    assert verify["removed"] == 1
+    assert verify["ok"] is False
+    bundles = {bundle["id"]: bundle for bundle in verify["bundles"]}
+    assert bundles["office/alpha"]["status"] == "match"
+    assert bundles["ops/beta"]["status"] == "removed"
+    assert bundles["ops/beta"]["digest"] == ""
+    assert bundles["ops/beta"]["lockfile_digest"].startswith("sha256:")
+
+
+def test_cmd_doctor_verify_human_summary_reports_removed_bundle(tmp_path, monkeypatch):
+    import io
+    import shutil
+
+    from rich.console import Console
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+
+    first = io.StringIO()
+    console = Console(file=first, force_terminal=False, width=200)
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills", console=console, lockfile=lockfile
+        )
+        == 0
+    )
+
+    shutil.rmtree(beta)
+
+    buf = io.StringIO()
+    console = Console(file=buf, force_terminal=False, width=200)
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills", console=console, lockfile=lockfile
+        )
+        == 1
+    )
+    output = buf.getvalue()
+    assert (
+        "verify: 1 matched, 0 drifted, 0 untracked, 0 incomplete, 1 removed" in output
+    )
+    assert "removed: ops/beta" in output
+
+
+def test_cmd_doctor_verify_renamed_bundle_reports_removed_and_new(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+    import shutil
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    shutil.rmtree(beta)
+    _write_verifiable_skill(tmp_path, "ops/gamma")
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    verify = payload["verify"]
+    assert verify["matched"] == 1
+    assert verify["new"] == 1
+    assert verify["removed"] == 1
+    assert verify["ok"] is False
+    assert payload["healthy"] is False
+    statuses = {bundle["id"]: bundle["status"] for bundle in verify["bundles"]}
+    assert statuses == {
+        "office/alpha": "match",
+        "ops/beta": "removed",
+        "ops/gamma": "new",
+    }
+
+
+def test_cmd_doctor_verify_emptied_bundle_directory_reports_removed(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+    import shutil
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    for child in beta.iterdir():
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    assert beta.is_dir() and list(beta.iterdir()) == []
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    verify = payload["verify"]
+    assert verify["matched"] == 1
+    assert verify["removed"] == 1
+    assert verify["missing"] == 0
+    statuses = {bundle["id"]: bundle["status"] for bundle in verify["bundles"]}
+    assert statuses == {"office/alpha": "match", "ops/beta": "removed"}
+
+
+def test_cmd_doctor_verify_incomplete_bundle_reports_missing_not_removed(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    (beta / "card.json").unlink()
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    verify = payload["verify"]
+    assert verify["matched"] == 1
+    assert verify["missing"] == 1
+    assert verify["removed"] == 0
+    assert verify["ok"] is False
+    statuses = {bundle["id"]: bundle["status"] for bundle in verify["bundles"]}
+    assert statuses == {"office/alpha": "match", "ops/beta": "missing"}
+
+
+def test_cmd_doctor_verify_empty_lockfile_reports_new_not_removed(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from skillware.core.integrity import write_lockfile
+
+    _write_verifiable_skill(tmp_path, "office/demo")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    write_lockfile(lockfile, {})
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    verify = payload["verify"]
+    assert verify["written"] is False
+    assert verify["matched"] == 0
+    assert verify["new"] == 1
+    assert verify["removed"] == 0
+    assert verify["ok"] is False
+    assert [bundle["status"] for bundle in verify["bundles"]] == ["new"]
+
+
+def test_cmd_doctor_verify_update_accepts_removed_bundle(tmp_path, monkeypatch, capsys):
+    import json
+    import shutil
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    shutil.rmtree(beta)
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+            update=True,
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    verify = payload["verify"]
+    assert verify["written"] is True
+    assert verify["removed"] == 0
+    assert verify["ok"] is True
+    assert [bundle["id"] for bundle in verify["bundles"]] == ["office/alpha"]
+
+    assert (
+        cmd_doctor(
+            skills_root_override=tmp_path / "skills",
+            json_output=True,
+            lockfile=lockfile,
+        )
+        == 0
+    )
+    rechecked = json.loads(capsys.readouterr().out)
+    assert rechecked["verify"]["matched"] == 1
+    assert rechecked["verify"]["removed"] == 0
+    assert rechecked["healthy"] is True
+
+
+def test_main_doctor_verify_exits_1_when_bundle_removed(tmp_path, monkeypatch):
+    import shutil
+    import sys
+
+    from skillware.cli import main
+
+    _write_verifiable_skill(tmp_path, "office/alpha")
+    beta = _write_verifiable_skill(tmp_path, "ops/beta")
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+
+    argv = [
+        "skillware",
+        "doctor",
+        "--skills-root",
+        str(tmp_path / "skills"),
+        "--verify",
+        "--lockfile",
+        str(lockfile),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+    finally:
+        monkeypatch.setattr(sys, "argv", sys.argv)
+
+    shutil.rmtree(beta)
+
+    argv = [
+        "skillware",
+        "doctor",
+        "--skills-root",
+        str(tmp_path / "skills"),
+        "--verify",
+        "--lockfile",
+        str(lockfile),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 1
+    finally:
+        monkeypatch.setattr(sys, "argv", sys.argv)
+
+
+def test_cmd_doctor_sign_json_and_verify_sig(tmp_path, monkeypatch, capsys):
+    import json
+
+    from skillware.core.integrity import (
+        LOCKFILE_SIGNING_KEY_ENV,
+        signature_path_for,
+    )
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+    sig_file = signature_path_for(lockfile)
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, sign=True
+        )
+        == 0
+    )
+    signed = json.loads(capsys.readouterr().out)
+    assert signed["healthy"] is True
+    assert signed["verify"]["written"] is True
+    assert signed["verify"]["signature"]["status"] == "signed"
+    assert signed["verify"]["signature"]["ok"] is True
+    assert signed["verify"]["signature"]["sig_file"] == str(sig_file)
+    assert sig_file.is_file()
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 0
+    )
+    verified = json.loads(capsys.readouterr().out)
+    assert verified["healthy"] is True
+    assert verified["verify"]["ok"] is True
+    assert verified["verify"]["matched"] == 1
+    assert verified["verify"]["signature"]["status"] == "valid"
+
+    assert cmd_doctor(skill_id="office/demo", json_output=True, lockfile=lockfile) == 0
+    unsigned_view = json.loads(capsys.readouterr().out)
+    assert "signature" not in unsigned_view["verify"]
+    assert unsigned_view["healthy"] is True
+
+
+def test_cmd_doctor_sign_missing_key_exits_1_without_writing(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from skillware.core.integrity import (
+        LOCKFILE_SIGNING_KEY_ENV,
+        signature_path_for,
+    )
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(LOCKFILE_SIGNING_KEY_ENV, raising=False)
+    lockfile = tmp_path / "skills.lock.json"
+    sig_file = signature_path_for(lockfile)
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, sign=True
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["healthy"] is False
+    assert payload["verify"]["ok"] is False
+    assert payload["verify"]["written"] is False
+    assert payload["verify"]["signature"]["status"] == "missing_key"
+    assert not lockfile.exists()
+    assert not sig_file.exists()
+
+
+def test_cmd_doctor_verify_sig_missing_key_exits_1(tmp_path, monkeypatch, capsys):
+    import json
+
+    from skillware.core.integrity import LOCKFILE_SIGNING_KEY_ENV
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(LOCKFILE_SIGNING_KEY_ENV, raising=False)
+    lockfile = tmp_path / "skills.lock.json"
+    assert cmd_doctor(skill_id="office/demo", json_output=True, lockfile=lockfile) == 0
+    capsys.readouterr()
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["healthy"] is False
+    assert payload["verify"]["ok"] is False
+    assert payload["verify"]["written"] is False
+    assert payload["verify"]["signature"]["status"] == "missing_key"
+
+
+def test_cmd_doctor_verify_sig_missing_signature_exits_1(tmp_path, monkeypatch, capsys):
+    import json
+
+    from skillware.core.integrity import LOCKFILE_SIGNING_KEY_ENV
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    lockfile = tmp_path / "skills.lock.json"
+    assert cmd_doctor(skill_id="office/demo", json_output=True, lockfile=lockfile) == 0
+    capsys.readouterr()
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["healthy"] is False
+    assert payload["verify"]["ok"] is False
+    assert payload["verify"]["signature"]["status"] == "missing_signature"
+
+
+def test_cmd_doctor_verify_sig_rejects_tampered_lockfile(tmp_path, monkeypatch, capsys):
+    import json
+
+    from skillware.core.integrity import LOCKFILE_SIGNING_KEY_ENV
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, sign=True
+        )
+        == 0
+    )
+    capsys.readouterr()
+    lockfile.write_bytes(b'{"schema": "tampered/1", "bundles": {}}\n')
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 1
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["healthy"] is False
+    assert payload["verify"]["ok"] is False
+    assert payload["verify"]["signature"]["status"] == "mismatch"
+
+
+def test_cmd_doctor_sign_and_verify_sig_flag_validation(tmp_path, monkeypatch, capsys):
+    import json
+
+    from skillware.core.integrity import LOCKFILE_SIGNING_KEY_ENV
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+
+    assert cmd_doctor(skill_id="office/demo", json_output=True, sign=True) == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert "--sign requires --lockfile" in payload["error"]
+
+    assert (
+        cmd_doctor(skill_id="office/demo", json_output=True, verify_signature=True) == 2
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert "--verify-sig requires --lockfile" in payload["error"]
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            sign=True,
+            verify_signature=True,
+        )
+        == 2
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert "either --sign or --verify-sig" in payload["error"]
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            update=True,
+            verify_signature=True,
+        )
+        == 2
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert "--verify-sig cannot be combined with --update" in payload["error"]
+
+    assert cmd_doctor(skill_id="office/demo", json_output=True, lockfile=lockfile) == 0
+    capsys.readouterr()
+    before = lockfile.read_bytes()
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, sign=True
+        )
+        == 2
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert "--update" in payload["error"]
+    assert lockfile.read_bytes() == before
+
+
+def test_cmd_doctor_sign_update_and_unsigned_update_removes_signature(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from skillware.core.integrity import (
+        LOCKFILE_SIGNING_KEY_ENV,
+        signature_path_for,
+    )
+
+    skill_dir = _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+    sig_file = signature_path_for(lockfile)
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, sign=True
+        )
+        == 0
+    )
+    capsys.readouterr()
+    (skill_dir / "instructions.md").write_text("# Changed\n", encoding="utf-8")
+
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            update=True,
+            sign=True,
+        )
+        == 0
+    )
+    updated = json.loads(capsys.readouterr().out)
+    assert updated["healthy"] is True
+    assert updated["verify"]["written"] is True
+    assert updated["verify"]["signature"]["status"] == "signed"
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            json_output=True,
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    (skill_dir / "instructions.md").write_text("# Changed again\n", encoding="utf-8")
+    assert (
+        cmd_doctor(
+            skill_id="office/demo", json_output=True, lockfile=lockfile, update=True
+        )
+        == 0
+    )
+    unsigned = json.loads(capsys.readouterr().out)
+    assert unsigned["healthy"] is True
+    assert "signature" not in unsigned["verify"]
+    assert not sig_file.exists()
+
+
+def test_cmd_doctor_verify_sig_human_output(tmp_path, monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from skillware.core.integrity import (
+        LOCKFILE_SIGNING_KEY_ENV,
+        signature_path_for,
+    )
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+    sig_file = signature_path_for(lockfile)
+
+    first = io.StringIO()
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            console=Console(file=first, force_terminal=False, width=200),
+            lockfile=lockfile,
+            sign=True,
+        )
+        == 0
+    )
+    assert "signature: signed (hmac-sha256," in first.getvalue()
+
+    second = io.StringIO()
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            console=Console(file=second, force_terminal=False, width=200),
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 0
+    )
+    output = second.getvalue()
+    assert "verify: 1 matched" in output
+    assert "signature: valid (hmac-sha256," in output
+
+    sig_file.unlink()
+    third = io.StringIO()
+    assert (
+        cmd_doctor(
+            skill_id="office/demo",
+            console=Console(file=third, force_terminal=False, width=200),
+            lockfile=lockfile,
+            verify_signature=True,
+        )
+        == 1
+    )
+    assert "signature error: missing_signature:" in third.getvalue()
+
+
+def test_main_doctor_sign_and_verify_sig_flags_are_parsed(tmp_path, monkeypatch):
+    import sys
+
+    from skillware.cli import main
+    from skillware.core.integrity import (
+        LOCKFILE_SIGNING_KEY_ENV,
+        signature_path_for,
+    )
+
+    _write_verifiable_skill(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(LOCKFILE_SIGNING_KEY_ENV, "cli-test-key")
+    lockfile = tmp_path / "skills.lock.json"
+    sig_file = signature_path_for(lockfile)
+
+    argv = [
+        "skillware",
+        "doctor",
+        "office/demo",
+        "--verify",
+        "--lockfile",
+        str(lockfile),
+        "--sign",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+    finally:
+        monkeypatch.setattr(sys, "argv", sys.argv)
+    assert sig_file.is_file()
+
+    argv = [
+        "skillware",
+        "doctor",
+        "office/demo",
+        "--verify",
+        "--lockfile",
+        str(lockfile),
+        "--verify-sig",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+    finally:
+        monkeypatch.setattr(sys, "argv", sys.argv)

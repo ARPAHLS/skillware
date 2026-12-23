@@ -21,9 +21,11 @@ from rich import box
 
 from skillware.core.loader import SkillLoader
 from skillware.core.integrity import (
+    LOCKFILE_SIGNING_KEY_ENV,
     STATUS_DRIFT,
     STATUS_MISSING,
     STATUS_NEW,
+    STATUS_REMOVED,
     BundleVerdict,
     VerifyReport,
     verify_bundle_fingerprints,
@@ -2146,6 +2148,8 @@ def _doctor_verify_report(
     lockfile: Optional[Path],
     update: bool,
     all_files: bool,
+    sign: bool = False,
+    verify_signature: bool = False,
 ) -> VerifyReport:
     """Build the ``--verify`` report for the selected skills.
 
@@ -2166,6 +2170,8 @@ def _doctor_verify_report(
         lockfile_path=lockfile,
         all_files=all_files,
         update=update,
+        sign=sign,
+        verify_signature=verify_signature,
     )
     if unresolved:
         extra = tuple(
@@ -2176,6 +2182,7 @@ def _doctor_verify_report(
             lockfile=report.lockfile,
             written=report.written,
             verdicts=report.verdicts + extra,
+            signature=report.signature,
         )
     return report
 
@@ -2196,12 +2203,31 @@ def _print_verify_summary(console: Console, report: VerifyReport) -> None:
         style = ID_STYLE if report.ok else ERROR_STYLE
         console.print(
             f"verify: {report.matched} matched, {report.drifted} drifted, "
-            f"{report.new} untracked, {report.missing} incomplete ({report.lockfile})",
+            f"{report.new} untracked, {report.missing} incomplete, "
+            f"{report.removed} removed ({report.lockfile})",
             style=style,
         )
     for verdict in report.verdicts:
-        if verdict.status in (STATUS_DRIFT, STATUS_NEW, STATUS_MISSING):
+        if verdict.status in (
+            STATUS_DRIFT,
+            STATUS_NEW,
+            STATUS_MISSING,
+            STATUS_REMOVED,
+        ):
             console.print(f"  {verdict.status}: {verdict.bundle_id}", style=ERROR_STYLE)
+    if report.signature is not None:
+        signature = report.signature
+        if signature.ok:
+            console.print(
+                f"signature: {signature.status} "
+                f"({signature.algorithm}, {signature.sig_file})",
+                style="dim",
+            )
+        else:
+            console.print(
+                f"signature error: {signature.status}: {signature.detail}",
+                style=ERROR_STYLE,
+            )
 
 
 def _resolve_doctor_skill_ids(
@@ -2277,6 +2303,31 @@ def _diagnose_skill(
         return schema_status, deps_status, "fail", envs_status, "; ".join(parts)
 
 
+def _doctor_usage_error(message: str, console: Console, json_output: bool) -> int:
+    if json_output:
+        print(
+            json.dumps(
+                {
+                    "command": "doctor",
+                    "healthy": False,
+                    "skills": [],
+                    "summary": {
+                        "total": 0,
+                        "schema_valid": 0,
+                        "fatal_failures": 0,
+                        "missing_envs": 0,
+                    },
+                    "error": message,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    else:
+        console.print(message, style=ERROR_STYLE)
+    return 2
+
+
 def cmd_doctor(
     skills_root_override: Optional[Path] = None,
     skill_id: Optional[str] = None,
@@ -2287,42 +2338,43 @@ def cmd_doctor(
     lockfile: Optional[Path] = None,
     update: bool = False,
     all_files: bool = False,
+    sign: bool = False,
+    verify_signature: bool = False,
 ) -> int:
     """Check manifest deps and skill.py import without running execute().
 
     With ``verify`` the selected bundles are also hashed: a lockfile is compared when
-    one exists (drift exits 1), written when it is missing or ``update`` is set.
+    one exists (drift, new, missing, or removed bundles exit 1), written when it is
+    missing or ``update`` is set. ``sign`` writes a detached signature with the
+    lockfile; ``verify_signature`` validates that signature before reading the
+    lockfile and fails closed on any signature problem.
     """
     _apply_active_theme()
     if console is None:
         console = Console(stderr=True)
 
-    if update and lockfile is None:
-        message = "--update requires --lockfile PATH."
-        if json_output:
-            print(
-                json.dumps(
-                    {
-                        "command": "doctor",
-                        "healthy": False,
-                        "skills": [],
-                        "summary": {
-                            "total": 0,
-                            "schema_valid": 0,
-                            "fatal_failures": 0,
-                            "missing_envs": 0,
-                        },
-                        "error": message,
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-            )
-        else:
-            console.print(message, style=ERROR_STYLE)
-        return 2
+    usage_error: Optional[str] = None
+    if sign and verify_signature:
+        usage_error = "Use either --sign or --verify-sig, not both."
+    elif sign and lockfile is None:
+        usage_error = "--sign requires --lockfile PATH."
+    elif verify_signature and lockfile is None:
+        usage_error = "--verify-sig requires --lockfile PATH."
+    elif verify_signature and update:
+        usage_error = "--verify-sig cannot be combined with --update."
+    elif update and lockfile is None:
+        usage_error = "--update requires --lockfile PATH."
+    elif sign and lockfile is not None and lockfile.is_file() and not update:
+        usage_error = (
+            "--sign requires a new lockfile or --update; "
+            "pass --update to replace an existing lockfile."
+        )
+    if usage_error is not None:
+        return _doctor_usage_error(usage_error, console, json_output)
 
-    verify_enabled = verify or lockfile is not None or update
+    verify_enabled = (
+        verify or lockfile is not None or update or sign or verify_signature
+    )
 
     skill_ids, error = _resolve_doctor_skill_ids(
         skills_root_override=skills_root_override,
@@ -2453,6 +2505,8 @@ def cmd_doctor(
             lockfile=lockfile,
             update=update,
             all_files=all_files,
+            sign=sign,
+            verify_signature=verify_signature,
         )
     verify_failed = verify_report is not None and not verify_report.ok
 
@@ -3185,6 +3239,23 @@ def main() -> None:
         dest="all_files",
         help="Hash every file in the bundle instead of the four core files.",
     )
+    doctor_parser.add_argument(
+        "--sign",
+        action="store_true",
+        help=(
+            "When writing the lockfile, also write a detached HMAC-SHA256 signature "
+            f"using {LOCKFILE_SIGNING_KEY_ENV} (requires --lockfile)."
+        ),
+    )
+    doctor_parser.add_argument(
+        "--verify-sig",
+        action="store_true",
+        dest="verify_signature",
+        help=(
+            "Verify <lockfile>.sig before reading the lockfile; fails closed on any "
+            "signature problem (requires --lockfile)."
+        ),
+    )
 
     config_parser = subparsers.add_parser(
         "config",
@@ -3808,6 +3879,8 @@ def main() -> None:
                 lockfile=getattr(args, "lockfile", None),
                 update=getattr(args, "update", False),
                 all_files=getattr(args, "all_files", False),
+                sign=getattr(args, "sign", False),
+                verify_signature=getattr(args, "verify_signature", False),
             )
         )
     elif args.command == "config":
