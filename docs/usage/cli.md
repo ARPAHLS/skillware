@@ -432,7 +432,7 @@ Check whether skills are valid and can load in the current environment — Manif
 
 **SCHEMA** validates the manifest against the Manifest v2 JSON Schema and tag governance policy. **DEPS** validates manifest `requirements`. **LOAD** imports `skill.py`; skipped (`—`) when **DEPS** fails. **ENVS** checks required manifest `env_vars` via `EnvSecretProvider` (your shell, `.env`, or CI secrets — see [API keys](api_keys.md)). Skills with no `env_vars` show `—`.
 
-At the end of the diagnostic table, `skillware doctor` prints a summary of compliant manifests (e.g. `27/27 skill manifests satisfy Manifest v2 specification`).
+At the end of the diagnostic table, `skillware doctor` prints a summary of compliant manifests (e.g. `33/33 skill manifests satisfy Manifest v2 specification`).
 
 Exit code is non-zero (`1`) when any skill fails hard integrity checks (**SCHEMA**, **DEPS**, or **LOAD**). Missing **ENVS** produces an informational notice advising which keys are required before executing those skills, returning exit code `0` so offline health audits succeed without requiring full sets of third-party API keys. For full bundle behavior, use `skillware test`.
 
@@ -840,6 +840,7 @@ Commits that touched the `skillware` CLI tool, its subcommands, or its documenta
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
+| [`da60a7d`](https://github.com/ARPAHLS/skillware/commit/da60a7d83880015333460faf7aeba4272f86babb) | feat(integrity): detect `removed` bundles in `doctor --verify` and add optional fail-closed HMAC-SHA256 lockfile signing (`--sign`, `--verify-sig`) (#508) (#534) | 23 Dec 2026 | `Unreleased` | [@rise11hx-cmyk](https://github.com/rise11hx-cmyk) |
 | [`528ab8f`](https://github.com/ARPAHLS/skillware/commit/528ab8f26a66e01b112df446472cd016b707a477) | feat(pdf_form_filler,addressbook): v0.2.3 multi-jurisdiction `legal_profile` autofill and `skillware addressbook set-legal-profile` / `show --unmask` CLI (#408) (#513) | 24 Nov 2026 | `0.6.3` | [@rosspeili](https://github.com/rosspeili) |
 | [`2c6d36c`](https://github.com/ARPAHLS/skillware/commit/2c6d36c4d353f2366b914fe68bfd3763251b11a4) | feat(cli): add `--verify` bundle integrity check to `skillware doctor` (#482) (#493) | 22 Nov 2026 | `0.6.3` | [@rise11hx-cmyk](https://github.com/rise11hx-cmyk) |
 | [`360353f`](https://github.com/ARPAHLS/skillware/commit/360353fdbc) | feat(cli,core): add `skillware pdf` command group (`output-dir`, `status --json`, `config -> pdf` submenu), `pdf_templates.py`, XFA detection, multi-section auto-mapping, and validation (#406) (#495) | 19 Nov 2026 | `0.6.3` | [@rosspeili](https://github.com/rosspeili) |
