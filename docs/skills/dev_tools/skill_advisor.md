@@ -385,7 +385,7 @@ Commits that touched this skill bundle or its catalog page ([`dev_tools/skill_ad
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
-| `TBD` | Add `dev_tools/skill_advisor` v0.1.0 offline intent-to-skill discovery, readiness probing, and multi-step routing skill ([#431](https://github.com/ARPAHLS/skillware/issues/431)) | 23 Dec 2026 | `0.1.0` | [@rosspeili](https://github.com/rosspeili) |
+| [`7ac6bfe`](https://github.com/ARPAHLS/skillware/commit/7ac6bfeb54082bd82872fa301e7da3bb3ea46c04) | Add `dev_tools/skill_advisor` v0.1.0 offline intent-to-skill discovery, readiness probing, and multi-step routing skill ([#431](https://github.com/ARPAHLS/skillware/issues/431), [#537](https://github.com/ARPAHLS/skillware/pull/537)) | 23 Dec 2026 | `0.1.0` | [@rosspeili](https://github.com/rosspeili) |
 <!-- skill-history:end -->
 
 ## Enterprise disclaimer

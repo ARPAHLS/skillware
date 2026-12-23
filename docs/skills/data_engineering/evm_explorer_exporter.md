@@ -3,7 +3,7 @@
 **ID**: `data_engineering/evm_explorer_exporter`  
 **Issuer**: [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `0.1.0` — 16 Dec 2026
+- **Version**: `0.1.0` — 23 Dec 2026
 - **Tier**: `core`
 - **Shape**: `workflow`
 - **Target**: `software`
@@ -260,5 +260,5 @@ Commits that touched this skill bundle or its catalog page ([`data_engineering/e
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
-| `TBD` | feat(data_engineering): add evm_explorer_exporter v0.1 (#518) | 16 Dec 2026 | `0.1.0` | [@Hendobox](https://github.com/Hendobox) |
+| [`53cde7c`](https://github.com/ARPAHLS/skillware/commit/53cde7c67be7706f6f39174009d0427e2c314e00) | feat(data_engineering): add evm_explorer_exporter v0.1 ([#518](https://github.com/ARPAHLS/skillware/issues/518), [#527](https://github.com/ARPAHLS/skillware/pull/527)) | 23 Dec 2026 | `0.1.0` | [@Hendobox](https://github.com/Hendobox) |
 <!-- skill-history:end -->
