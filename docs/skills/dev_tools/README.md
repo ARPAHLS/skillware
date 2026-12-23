@@ -11,9 +11,11 @@ This hub is the documentation landing page for Skillware **dev tools** agent ski
 | Skill | ID | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **[Issue Resolver](issue_resolver.md)** | `dev_tools/issue_resolver` | `0.4.0` (20 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | GitHub issue URL prep, optional caller-fetched repository profiles, nine-stage agent workflow, conditional verify/commit gates, and commit-message validation. |
+| **[Skill Advisor](skill_advisor.md)** | `dev_tools/skill_advisor` | `0.1.0` (23 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Offline intent-to-skill discovery, readiness probing, multi-step goal routing (`plan_chain`), and `SkillContext` handoff specs. |
 
 ## Typical host pipelines
 
+- Route a single or multi-step user goal into a ready-to-mount `SkillContext`: `dev_tools/skill_advisor`.
 - Turn a GitHub issue URL into a staged, gated resolve workflow: `dev_tools/issue_resolver`.
 - Long loops: pair with `monitoring/token_limiter` so the host agent stops on budget.
 

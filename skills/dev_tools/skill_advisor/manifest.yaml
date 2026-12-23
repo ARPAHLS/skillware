@@ -1,0 +1,132 @@
+name: "dev_tools/skill_advisor"
+version: "0.1.0"
+tier: core
+shape: atomic
+target:
+  - software
+tags:
+  - agent
+  - routing
+  - discovery
+  - matcher
+  - tool_rag
+  - meta
+description: "Deterministic, offline intent-to-skill discovery, readiness auditing, multi-step goal routing, and schema inspection against the local Skillware registry. Enables router subagents and host loops to select the right skills or chains and produce SkillContext mount specifications without loading every tool definition up front."
+short_description: "Offline intent-to-skill discovery, readiness probing, and multi-step routing."
+issuer:
+  name: Ross Peili
+  email: vpeilivanidis@gmail.com
+  github: rosspeili
+  org: ARPAHLS
+requirements: []
+parameters:
+  type: object
+  properties:
+    action:
+      type: string
+      description: "Action to execute: recommend (default), plan_chain, inspect_skill, list_categories, or service_health."
+      enum:
+        - recommend
+        - plan_chain
+        - inspect_skill
+        - list_categories
+        - service_health
+    intent:
+      type: string
+      description: "Natural-language task description or multi-step goal. Required for recommend and optional for plan_chain when steps are provided."
+    steps:
+      type: array
+      items:
+        type: string
+      description: "Optional ordered list of sub-intents for plan_chain. Overrides automatic compound-goal splitting when provided."
+    skill_id:
+      type: string
+      description: "Required for inspect_skill. Canonical skill ID (for example office/email_manager) or sanitized tool name (for example office_email_manager)."
+    top_k:
+      type: integer
+      description: "Maximum ranked candidates to return for recommend (1-20, default 3)."
+    category:
+      type: string
+      description: "Optional category filter (for example defi, office, security, bio, finance)."
+    ready_only:
+      type: boolean
+      description: "When true, return only skills whose required environment variables and Python packages are available. Default false."
+    min_confidence:
+      type: integer
+      description: "Minimum confidence percentage threshold (0-100, default 30). Candidates below this threshold are excluded."
+    shape:
+      type: string
+      description: "Optional Manifest v2 execution shape filter: atomic, workflow, middleware, or stream."
+      enum:
+        - atomic
+        - workflow
+        - middleware
+        - stream
+    tier:
+      type: string
+      description: "Optional Manifest v2 deployment tier filter: core, cloud, or enterprise."
+      enum:
+        - core
+        - cloud
+        - enterprise
+    target:
+      type: string
+      description: "Optional Manifest v2 target substrate filter: software, hardware, or bioware."
+      enum:
+        - software
+        - hardware
+        - bioware
+    tag:
+      type: string
+      description: "Optional Manifest v2 semantic domain tag filter (for example evm, pdf, pii, audit)."
+    include_deprecated:
+      type: boolean
+      description: "When true, include skills marked deprecated in manifests during recommend, plan_chain, and list_categories. Default false."
+  required: []
+outputs:
+  status:
+    type: string
+    description: "ready or error."
+  action:
+    type: string
+    description: "Resolved action name."
+  total_matches:
+    type: integer
+    description: "Number of ranked candidates returned for recommend."
+  abstained:
+    type: boolean
+    description: "True when no candidate met min_confidence for recommend."
+  matches:
+    type: array
+    description: "Ranked skill match payloads with confidence, readiness, taxonomy, safety advisories, and agent hints."
+  recommended_context_skills:
+    type: array
+    description: "Ordered list of canonical skill IDs ready to mount in SkillContext(skills=...)."
+  skill_context_spec:
+    type: object
+    description: "Ready-to-mount SkillContext handoff specification with deduplicated skill IDs, sanitized tool names, recommended mode, prerequisite summary, and safety flags."
+  steps:
+    type: array
+    description: "Ordered step-by-step skill routing plan for plan_chain."
+  matching_named_chains:
+    type: array
+    description: "Pre-configured named YAML chains matching the requested goal in plan_chain."
+  categories:
+    type: array
+    description: "Category counts and skill summaries for list_categories."
+  indexed_skills:
+    type: integer
+    description: "Total number of indexed skills for service_health."
+  agent_hint:
+    type: string
+    description: "Synthesized next-step routing guidance for the host model or router subagent."
+constitution: |
+  1. Operate strictly offline and read-only against local Skillware registry roots and merged chain configuration; never make network calls, execute other skills, or mutate files.
+  2. Never leak environment variable values, secret fragments, or hashes. Only report missing required environment variable names and missing Python package names.
+  3. Always exclude dev_tools/skill_advisor from recommend and plan_chain results to prevent infinite self-recursion loops; permit self-inspection under inspect_skill.
+  4. When no candidate meets min_confidence, abstain with an empty match list and direct the host to clarify operator intent rather than fabricating a skill ID.
+  5. Surface Manifest v2 safety advisories proactively: flag workflow skills for operator confirmation and flag hardware or bioware substrates for physical safety review and explicit opt-in.
+  6. Keep all responses deterministic, JSON-serializable, and fail-closed on malformed inputs.
+presentation:
+  icon: "compass"
+  color: "#0EA5E9"

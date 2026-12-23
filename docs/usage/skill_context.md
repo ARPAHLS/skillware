@@ -294,3 +294,4 @@ skillware context show --skill optimization/prompt_rewriter --mode directives --
 | Parameter validation | `ctx.execute()` / `ctx.aexecute()` always run `instance.validate_params(dict(params))` before calling `execute()`. |
 | Instance reuse | Without `secret_provider`, one skill instance is cached per `skill_id` on the `SkillContext`. |
 | Deterministic middleware ordering | Do not let the model pick security middleware order — run [named chains (`run_chain`)](skill_chaining.md) before entering your `SkillContext` loop. |
+| Dynamic skill selection (router subagent) | Bind a lightweight router step to [`dev_tools/skill_advisor`](../skills/dev_tools/skill_advisor.md) (`recommend` or `plan_chain`), then mount `result["skill_context_spec"]["skills"]` in the main agent's `SkillContext` ([`examples/skill_advisor_demo.py`](../../examples/skill_advisor_demo.py)). |
