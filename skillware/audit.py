@@ -8,7 +8,8 @@ Provides:
 - Recursive secret & PII redaction for tool arguments and error messages.
 - Lightweight, extensible token-cost estimation.
 - Thread-safe, tamper-evident SHA-256 hash-chained JSONL logging.
-- Offline ``verify_audit_log(path)`` integrity verification.
+- Offline ``verify_audit_log(path)`` integrity verification, and
+  ``verify_audit_log_detailed(path)`` which also says where and why a log fails.
 """
 
 from __future__ import annotations
@@ -19,9 +20,10 @@ import json
 import re
 import threading
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Mapping, Optional, Union
+from typing import Any, Callable, Dict, Iterator, Mapping, Optional, Tuple, Union
 
 GENESIS_HASH = "0" * 64
 REDACTED = "[REDACTED]"
@@ -158,6 +160,162 @@ def _compute_event_hash(record_without_hash: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class AuditVerificationError:
+    """The first line that breaks an audit log, and why."""
+
+    line_number: int
+    reason: str
+    message: str
+    expected_hash: Optional[str] = None
+    actual_hash: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class AuditVerificationReport:
+    """
+    Result of ``verify_audit_log_detailed()``.
+
+    ``total_events`` counts every non-empty line. ``verified_events`` counts the
+    lines before the first error, and ``tail_hash`` is the hash of the last of them.
+    """
+
+    path: str
+    valid: bool
+    total_events: int
+    verified_events: int
+    tail_hash: str
+    error: Optional[AuditVerificationError] = None
+
+
+class AuditChainVerifier:
+    """Checks the hash chain one line at a time, in constant memory."""
+
+    def __init__(self) -> None:
+        self.total_events = 0
+        self.verified_events = 0
+        self.tail_hash = GENESIS_HASH
+        self.error: Optional[AuditVerificationError] = None
+
+    def feed(
+        self,
+        line_number: int,
+        record: Optional[Mapping[str, Any]],
+        problem: Optional[str],
+    ) -> None:
+        """Check one item yielded by ``iter_audit_events()``."""
+        self.total_events += 1
+        if self.error is not None:
+            return
+        self.error = self._check(line_number, record, problem)
+        if self.error is None and record is not None:
+            self.verified_events += 1
+            self.tail_hash = record["event_hash"]
+
+    def _check(
+        self,
+        line_number: int,
+        record: Optional[Mapping[str, Any]],
+        problem: Optional[str],
+    ) -> Optional[AuditVerificationError]:
+        if problem == "not_object":
+            return AuditVerificationError(
+                line_number, problem, "The line is JSON but not an object."
+            )
+        if record is None:
+            return AuditVerificationError(
+                line_number,
+                "invalid_json",
+                "The line is not valid UTF-8 JSON. The write may have been cut off.",
+            )
+        prev_hash = record.get("prev_hash")
+        event_hash = record.get("event_hash")
+        if not isinstance(prev_hash, str) or not isinstance(event_hash, str):
+            return AuditVerificationError(
+                line_number, "missing_hashes", "prev_hash or event_hash is missing."
+            )
+        if not _same_hash(prev_hash, self.tail_hash):
+            return AuditVerificationError(
+                line_number,
+                "prev_hash_mismatch",
+                "The event does not follow the one before it. "
+                "A line may have been removed, added or moved.",
+                expected_hash=self.tail_hash,
+                actual_hash=prev_hash,
+            )
+        computed = _compute_event_hash(
+            {k: v for k, v in record.items() if k != "event_hash"}
+        )
+        if not _same_hash(event_hash, computed):
+            return AuditVerificationError(
+                line_number,
+                "event_hash_mismatch",
+                "The event was changed after it was written.",
+                expected_hash=computed,
+                actual_hash=event_hash,
+            )
+        return None
+
+    def report(self, path: Union[str, Path]) -> AuditVerificationReport:
+        return AuditVerificationReport(
+            path=str(path),
+            valid=self.error is None,
+            total_events=self.total_events,
+            verified_events=self.verified_events,
+            tail_hash=self.tail_hash,
+            error=self.error,
+        )
+
+
+def _same_hash(left: str, right: str) -> bool:
+    # As bytes: compare_digest() raises TypeError on non-ASCII strings.
+    return hmac.compare_digest(
+        left.encode("utf-8", "surrogatepass"), right.encode("utf-8", "surrogatepass")
+    )
+
+
+def iter_audit_events(
+    path: Union[str, Path],
+) -> Iterator[Tuple[int, Optional[Dict[str, Any]], Optional[str]]]:
+    """
+    Yield ``(line_number, record, problem)`` for each non-empty line of an audit log.
+
+    ``problem`` is ``None`` for a readable event, else ``"invalid_json"`` or
+    ``"not_object"`` with ``record`` set to ``None``. Reads line by line and never
+    writes. Raises ``FileNotFoundError`` if ``path`` does not exist.
+    """
+    log_path = Path(path)
+    if not log_path.exists():
+        raise FileNotFoundError(f"Audit log not found: {log_path}")
+    # Binary, so one undecodable line is reported by number and the rest still read.
+    with log_path.open("rb") as fh:
+        for line_number, raw_line in enumerate(fh, start=1):
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line.decode("utf-8"))
+            except (ValueError, RecursionError):
+                yield line_number, None, "invalid_json"
+                continue
+            if isinstance(record, dict):
+                yield line_number, record, None
+            else:
+                yield line_number, None, "not_object"
+
+
+def verify_audit_log_detailed(path: Union[str, Path]) -> AuditVerificationReport:
+    """
+    Verify the hash chain of an audit log and report the first line that breaks it.
+
+    Raises ``FileNotFoundError`` if ``path`` does not exist.
+    """
+    verifier = AuditChainVerifier()
+    for line_number, record, problem in iter_audit_events(path):
+        verifier.feed(line_number, record, problem)
+    return verifier.report(path)
+
+
 def verify_audit_log(path: Union[str, Path]) -> bool:
     """
     Verify the SHA-256 hash chain of a SkillContext audit JSONL file.
@@ -166,34 +324,7 @@ def verify_audit_log(path: Union[str, Path]) -> bool:
     (including an empty file). Returns ``False`` if any line is malformed or tampered.
     Raises ``FileNotFoundError`` if ``path`` does not exist.
     """
-    log_path = Path(path)
-    if not log_path.exists():
-        raise FileNotFoundError(f"Audit log not found: {log_path}")
-
-    expected_prev = GENESIS_HASH
-    with log_path.open("r", encoding="utf-8") as fh:
-        for raw_line in fh:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                return False
-            if not isinstance(record, dict):
-                return False
-            prev_hash = record.get("prev_hash")
-            event_hash = record.get("event_hash")
-            if not isinstance(prev_hash, str) or not isinstance(event_hash, str):
-                return False
-            if not hmac.compare_digest(prev_hash, expected_prev):
-                return False
-            body = {k: v for k, v in record.items() if k != "event_hash"}
-            computed = _compute_event_hash(body)
-            if not hmac.compare_digest(event_hash, computed):
-                return False
-            expected_prev = event_hash
-    return True
+    return verify_audit_log_detailed(path).valid
 
 
 class AuditDispatcher:

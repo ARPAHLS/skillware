@@ -1662,7 +1662,7 @@ def test_cmd_help_brief_and_submenu_mapping():
     from rich.console import Console
     from skillware.cli import HELP_GROUPS, _HELP_MENU, cmd_help
 
-    assert len(_HELP_MENU) == 15
+    assert len(_HELP_MENU) == 16
     slugs = [slug for _, slug, _, _ in _HELP_MENU]
     assert "evm" in slugs
     assert "addressbook" in slugs
@@ -1673,7 +1673,7 @@ def test_cmd_help_brief_and_submenu_mapping():
         if isinstance(target, int):
             assert 0 <= target < len(HELP_GROUPS)
             group_title = HELP_GROUPS[target][0].lower()
-            if slug in ("evm", "addressbook", "pdf", "general"):
+            if slug in ("evm", "addressbook", "pdf", "audit", "general"):
                 assert slug in group_title
         else:
             assert target in ("install", "docs", "interactive")

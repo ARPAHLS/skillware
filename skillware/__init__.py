@@ -3,7 +3,11 @@
 
 """Skillware — installable agent skills framework."""
 
-from skillware.audit import verify_audit_log
+from skillware.audit import (
+    AuditVerificationReport,
+    verify_audit_log,
+    verify_audit_log_detailed,
+)
 from skillware.context import SkillContext
 from skillware.core.matcher import (
     SkillMatcher,
@@ -15,7 +19,9 @@ from skillware.core.manifest_schema import SkillwareHardwareSafetyWarning
 
 __all__ = [
     "SkillContext",
+    "AuditVerificationReport",
     "verify_audit_log",
+    "verify_audit_log_detailed",
     "SkillMatcher",
     "SkillMatchResult",
     "SkillwareHardwareSafetyWarning",

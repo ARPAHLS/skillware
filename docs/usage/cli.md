@@ -39,6 +39,7 @@ After installation, the `skillware` command is available directly:
     skillware config show
     skillware context show
     skillware chain list
+    skillware audit verify logs/skill_audit.jsonl
     skillware theme ocean
     skillware addressbook list
     skillware evm chains list
@@ -164,10 +165,11 @@ including `skillware config show` and `skillware config open`.
 | `9` / `evm` | chains, tokens, and RPC config |
 | `10` / `addressbook` | shared contacts, identity, and wallets |
 | `11` / `pdf` | PDF form templates, XFA audit, mapping, validation |
-| `12` / `general` | menu, `--help`, `--version` |
-| `13` / `install` | pip install skillware |
-| `14` / `docs` | link to this CLI guide |
-| `15` / `interactive` | numbered splash menu |
+| `12` / `audit` | inspect, verify and summarize audit logs |
+| `13` / `general` | menu, `--help`, `--version` |
+| `14` / `install` | pip install skillware |
+| `15` / `docs` | link to this CLI guide |
+| `16` / `interactive` | numbered splash menu |
 
 Brief `--help` topic index matches the table above. Each topic expands to the command groups below when you choose **`7` / `help`** in the interactive menu:
 
@@ -184,6 +186,7 @@ Brief `--help` topic index matches the table above. Each topic expands to the co
 | **[EVM](#skillware-evm)** | `evm`, `evm init`, `evm chains list`, `evm chain add`, `evm tokens list`, `evm token add`, `evm rpc enable`, `evm validate`, `evm open` |
 | **[Addressbook](#skillware-addressbook)** | `addressbook list`, `addressbook show [id] [--unmask] [--json]`, `addressbook add`, `addressbook edit`, `addressbook set-wallet`, `addressbook set-legal-profile`, `addressbook open` |
 | **[PDF](#skillware-pdf)** | `pdf init`, `pdf output-dir`, `pdf import`, `pdf status`, `pdf templates list`, `pdf map-generate`, `pdf inspect`, `pdf map-validate`, `pdf guide`, `pdf open` |
+| **[Audit](#skillware-audit)** | `audit inspect`, `audit verify`, `audit summary` |
 | **[General](#interactive-menu)** | interactive menu, `--help`, `--version` |
 
 ## Commands
@@ -735,6 +738,46 @@ Also available interactively via `skillware` -> `config` -> `pdf` (or typing `pd
 5. Default fallback: current working directory (template mode) or alongside input PDF (ad-hoc mode)
 
 If PyMuPDF is not installed, commands that inspect or validate PDFs print an install hint (`pip install "skillware[office_pdf_form_filler]"`) and exit with code `1`.
+
+### skillware audit
+
+Review the JSONL logs that `SkillContext(audit_log_path=...)` writes. All three commands are read-only.
+
+    skillware audit inspect logs/skill_audit.jsonl
+    skillware audit inspect logs/skill_audit.jsonl --skill defi/ --status error --tail 5
+    skillware audit inspect logs/skill_audit.jsonl --since 2026-12-01T00:00:00Z --table
+    skillware audit verify logs/skill_audit.jsonl --json
+    skillware audit summary logs/skill_audit.jsonl
+
+| Subcommand | Description |
+| :--- | :--- |
+| `inspect <file>` | Totals, chain status, and one card per event with indented `args` |
+| `verify <file>` | Event count and tail hash, or the first broken line and the reason |
+| `summary <file>` | Calls, errors, latency, tokens and estimated cost per skill and action |
+
+All three accept `--json`, which prints only JSON to stdout.
+
+| `inspect` option | Effect |
+| :--- | :--- |
+| `--skill <text>` | Skill ID, or part of it (`defi/`) |
+| `--action`, `--trace-id` | Exact match |
+| `--status ok\|error` | One status |
+| `--since`, `--until` | ISO-8601 bounds, inclusive; UTC when there is no offset |
+| `--tail <N>` | Last N matching events |
+| `--limit <N>` | At most N events. Without `--tail`, `--limit` or `--json`, `inspect` stops at 50 and says so |
+| `--table` | One row per event |
+| `--no-verify` | Skip the chain check |
+| `--raw-hashes` | Full hashes on the event cards |
+
+Filters change only what is shown. The chain check always reads the whole file.
+
+| Exit code | Meaning |
+| :--- | :--- |
+| `0` | The chain is valid (an empty file is valid), or `--no-verify` was used |
+| `1` | A line is malformed, or the chain is broken |
+| `2` | The file cannot be read, or an argument is invalid |
+
+See [Dispatch audit trail](audit_trail.md).
 
 ## Path resolution
 
