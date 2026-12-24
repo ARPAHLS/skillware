@@ -1,9 +1,15 @@
+import os
+
 import google.genai as genai
 from google.genai import types
 from skillware.core.loader import SkillLoader
 from skillware.core.env import load_env_file
 
 load_env_file()
+
+# Swap models in one place (env var or default).
+# Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 
 SKILL_PATH = "data_engineering/novelty_extractor"
 skill_bundle = SkillLoader.load_skill(SKILL_PATH)
@@ -29,7 +35,7 @@ user_query = (
 print(f"User: {user_query}")
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents=user_query,
     config=types.GenerateContentConfig(
         tools=[tool],
@@ -47,7 +53,7 @@ while response.candidates and response.candidates[0].content.parts:
         result = skill.execute(fn_args)
         print("Sending result back to Agent...")
         response = client.models.generate_content(
-            model="gemini-3.5-flash",
+            model=GEMINI_MODEL,
             contents=[
                 "Use this tool result to answer the original request.",
                 {

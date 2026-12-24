@@ -18,6 +18,9 @@ from skillware.core.loader import SkillLoader
 import google.genai as genai
 from google.genai import types
 
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
+
 # Load & Convert
 skill = SkillLoader.load_skill("finance/wallet_screening")
 skill_instance = skill["class"](
@@ -30,7 +33,7 @@ tool = SkillLoader.to_gemini_tool(skill)
 client = genai.Client()
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Screen wallet 0xd8dA... for risks.",
     config=types.GenerateContentConfig(
         tools=[tool],
@@ -41,7 +44,7 @@ for part in response.candidates[0].content.parts:
     if part.function_call:
         result = skill_instance.execute(dict(part.function_call.args))
         follow_up = client.models.generate_content(
-            model="gemini-3.5-flash",
+            model=GEMINI_MODEL,
             contents=[
                 "Use this tool result to answer the original request.",
                 {
@@ -60,6 +63,24 @@ for part in response.candidates[0].content.parts:
     else:
         print(part.text)
 ```
+
+## Swapping Gemini models
+
+Every Gemini example and snippet reads its model from one variable, `GEMINI_MODEL`, so you can try another model without touching the tool loop. Set it in your shell or in `.env`:
+
+```bash
+GEMINI_MODEL=gemini-4-neon python examples/gemini_wallet_check.py
+```
+
+The defaults follow the kind of work:
+
+| Model ID | Good for | Default in |
+| :--- | :--- | :--- |
+| `gemini-4-neon` | Complex reasoning, multi-turn and high-stakes analysis | Wallet screening, UK Companies House, PDF form filling, EVM transactions, deepfake checks |
+| `gemini-helium` | Fast, balanced tool calling and data work | Gmail, issue resolver, novelty extraction, synthetic data, most catalog snippets |
+| `gemini-3.5-flash-lite` | Cheap, high-volume checks | ToS evaluator, token limiter, MiCA, mental coach evaluator |
+
+Current IDs, tiers and prices are on the [Gemini API Model Cards](https://aistudio.google.com/docs/models). `gemini-3.5-flash` and the `gemini-2.5-*` models are deprecated, and Google routes their requests to other models.
 
 ## 🔍 How It Works
 
@@ -89,7 +110,7 @@ If you need granular control (e.g., to sanitize inputs or show progress bars), u
 
 ```python
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Scan wallet 0xd8dA... for risks.",
     config=types.GenerateContentConfig(
         tools=[tool],
@@ -106,7 +127,7 @@ for part in response.candidates[0].content.parts:
 
         # 2. Send Result
         follow_up = client.models.generate_content(
-            model="gemini-3.5-flash",
+            model=GEMINI_MODEL,
             contents=[
                 "Use this tool result to answer the original request.",
                 {"function_response": {"name": fn.name, "response": {"result": result}}},
@@ -135,7 +156,7 @@ optimized_ctx_result = rewriter["class"]().execute({
 # Or: rewriter["module"].PromptRewriter().execute({...})
 
 response = client.models.generate_content(
-    model='gemini-3.5-flash',
+    model=GEMINI_MODEL,
     contents="Summarize the optimized context.",
     config=types.GenerateContentConfig(
         system_instruction=optimized_ctx_result["compressed_text"],
@@ -154,7 +175,7 @@ from skillware import SkillContext
 
 ctx = SkillContext(categories=["finance", "compliance"], mode="brief")
 cache = client.caches.create(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     config=types.CreateCachedContentConfig(
         tools=ctx.tools("gemini"),
         system_instruction=ctx.merge_system("You are a bounded compliance agent."),

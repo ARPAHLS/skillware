@@ -34,6 +34,10 @@ from unittest.mock import MagicMock, patch
 
 import yaml
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-helium"
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gmail_handler_common import (  # noqa: E402
@@ -143,7 +147,7 @@ def main() -> None:
     print("=" * 60)
 
     chat = client.chats.create(
-        model="gemini-3.5-flash",
+        model=os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
         config=types.GenerateContentConfig(
             tools=[tool],
             system_instruction=system_instruction,

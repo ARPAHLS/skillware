@@ -18,7 +18,16 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Changed
 
+- **Examples and docs:** Gemini examples, catalog snippets and usage guides use current model IDs (`gemini-4-neon` for complex reasoning, `gemini-helium` for balanced tool calling, `gemini-3.5-flash-lite` for cheap checks) in place of the deprecated `gemini-3.5-flash` and `gemini-2.5-flash`. Each one reads the model from a single `GEMINI_MODEL` setting, and `docs/usage/gemini.md` gains a **Swapping Gemini models** section linking the Gemini API Model Cards ([#530](https://github.com/ARPAHLS/skillware/issues/530)).
+- **Skill (`data_engineering/synthetic_generator` v0.1.3):** The Gemini default model is `gemini-helium` ([#530](https://github.com/ARPAHLS/skillware/issues/530)).
+- **Skill (`monitoring/token_limiter` v1.0.1):** Bundled prices for `gemini-4-neon` and `gemini-helium` ([#530](https://github.com/ARPAHLS/skillware/issues/530)).
+- **Core (`skillware.audit`):** `MODEL_PRICING_PER_1M` prices `gemini-4-neon`, `gemini-helium` and `gemini-3.5-flash-lite`; the retired Gemini 2.5 rows stay for older audit logs ([#530](https://github.com/ARPAHLS/skillware/issues/530)).
+
 ### Fixed
+
+### Removed
+
+- **Core (`skillware.core.extras`):** The `google-generativeai` import alias. A docs test now fails if the legacy SDK appears outside `CHANGELOG.md` and skill history ([#530](https://github.com/ARPAHLS/skillware/issues/530)).
 
 ## [0.6.4] - 2026-12-20
 

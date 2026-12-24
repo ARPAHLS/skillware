@@ -216,16 +216,19 @@ python examples/gemini_gmail_minimal.py
 Minimal wiring:
 
 ```python
+import os
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 import google.genai as genai
 from google.genai import types
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("office/gmail_handler")
 skill = bundle["class"]()
 chat = genai.Client().chats.create(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     config=types.GenerateContentConfig(
         tools=[SkillLoader.to_gemini_tool(bundle)],
         system_instruction=bundle["instructions"],
@@ -235,6 +238,8 @@ chat = genai.Client().chats.create(
 ```
 
 **What happens:** `SkillLoader` loads the bundle (manifest, `instructions.md`, Effect class) and adapts it to a Gemini tool → Gemini receives your message plus the skill directive and calls the tool → `skill.execute()` runs structured Gmail actions (resolve recipients from the address book, search/read inbox, preview or send mail) over your dedicated agent mailbox → results (`status`, previews, `agent_hint`) return to Gemini via `from_function_response` so the model can confirm with you before sends and continue the conversation.
+
+To try another Gemini model, set `GEMINI_MODEL` in your shell or `.env` ([Swapping Gemini models](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/gemini.md#swapping-gemini-models), [Gemini API Model Cards](https://aistudio.google.com/docs/models)).
 
 More providers and patterns: [usage guides](https://github.com/ARPAHLS/skillware/blob/main/docs/usage/README.md).
 

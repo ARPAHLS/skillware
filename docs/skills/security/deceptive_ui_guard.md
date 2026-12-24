@@ -119,19 +119,22 @@ print(result["trust_score"], result["findings"])
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("security/deceptive_ui_guard")
 skill = bundle["class"]()
 tool = SkillLoader.to_gemini_tool(bundle)
 client = genai.Client()
 html = "<html><body><button aria-label='Buy now'>Continue</button></body></html>"
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents=f"Scan this page HTML for deceptive UI before proceeding: {html}",
     config=types.GenerateContentConfig(
         tools=[tool],

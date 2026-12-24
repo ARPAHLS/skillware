@@ -122,18 +122,21 @@ full_distilled = result1["distilled_content"] + "\n\n" + result2["distilled_cont
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("data_engineering/novelty_extractor")
 skill = bundle["class"]()
 client = genai.Client()
 tool = SkillLoader.to_gemini_tool(bundle)
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Filter this dataset and keep only novel chunks.",
     config=types.GenerateContentConfig(
         tools=[tool],

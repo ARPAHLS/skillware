@@ -23,6 +23,10 @@ import sys
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-helium"
+
 SKILL_ID = "office/gmail_handler"
 
 
@@ -53,7 +57,7 @@ def main() -> None:
     skill = bundle["class"]()
     client = genai.Client()
     chat = client.chats.create(
-        model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash"),
+        model=os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
         config=types.GenerateContentConfig(
             tools=[SkillLoader.to_gemini_tool(bundle)],
             system_instruction=bundle["instructions"],

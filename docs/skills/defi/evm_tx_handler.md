@@ -114,6 +114,8 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-neon")
 bundle = SkillLoader.load_skill("defi/evm_tx_handler")
 skill = bundle["class"]()
 client = genai.Client()
@@ -129,7 +131,7 @@ intent = {
 }
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents="Resolve and quote a buy of 10 DEGEN on Base with USDC.",
     config=types.GenerateContentConfig(
         tools=[tool],

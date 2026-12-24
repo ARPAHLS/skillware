@@ -69,6 +69,8 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("office/web_form_mapper")
 skill = bundle["class"]()
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
@@ -76,7 +78,7 @@ tool = SkillLoader.to_gemini_tool(bundle)
 
 html_fixture = "<form action='/submit' method='POST'><input name='name'/></form>"
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=GEMINI_MODEL,
     contents="Inspect this web form and list required fields.",
     config=types.GenerateContentConfig(
         tools=[tool],

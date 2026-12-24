@@ -77,6 +77,10 @@ MODEL_PRICING_PER_1M: Dict[str, tuple[float, float]] = {
     "claude-3-5-sonnet": (3.00, 15.00),
     "claude-3-7-sonnet": (3.00, 15.00),
     "claude-3-5-haiku": (0.80, 4.00),
+    "gemini-4-neon": (3.00, 15.00),
+    "gemini-helium": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    # Shut down 2026-12-01; kept so older audit logs still price.
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.15, 0.60),
     "deepseek-chat": (0.27, 1.10),

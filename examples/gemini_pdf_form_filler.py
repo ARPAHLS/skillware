@@ -20,6 +20,10 @@ from google.genai import types  # noqa: E402
 from skillware.core.env import load_env_file  # noqa: E402
 from skillware.core.loader import SkillLoader  # noqa: E402
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-4-neon"
+
 
 def main() -> None:
     load_env_file()
@@ -32,7 +36,7 @@ def main() -> None:
     tool = SkillLoader.to_gemini_tool(skill_bundle)
     system_instruction = skill_bundle["instructions"]
     tool_name = SkillLoader._sanitize_gemini_tool_name(skill_bundle["manifest"]["name"])
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
     user_query = (
         "Help me start a W-8BEN tax form session (template_id='us_irs_w8ben') "

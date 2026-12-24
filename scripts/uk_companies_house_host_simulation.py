@@ -836,7 +836,8 @@ def run_model_loop(
 
         client = genai.Client()
         tool = SkillLoader.to_gemini_tool(bundle)
-        model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        # Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+        model = os.environ.get("GEMINI_MODEL", "gemini-helium")
         chat_messages: List[Any] = []
 
         while turns < max_turns:

@@ -31,7 +31,9 @@ gemini_tool = SkillLoader.to_gemini_tool(bundle)
 gemini_fn_name = SkillLoader._sanitize_gemini_tool_name(bundle["manifest"]["name"])
 
 system_instruction = bundle["instructions"]
-model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Swap models in one place (env var or default).
+# Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 
 user_query = (
     f"Analyze {ISSUE_URL} and produce a structured resolution plan. "
@@ -45,7 +47,7 @@ print(f"User: {user_query}")
 contents: list = [user_query]
 
 response = client.models.generate_content(
-    model=model,
+    model=GEMINI_MODEL,
     contents=contents,
     config=types.GenerateContentConfig(
         tools=[gemini_tool],
@@ -84,7 +86,7 @@ while response.candidates and response.candidates[0].content.parts:
         )
     )
     response = client.models.generate_content(
-        model=model,
+        model=GEMINI_MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
             tools=[gemini_tool],

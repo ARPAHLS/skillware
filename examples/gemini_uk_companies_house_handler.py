@@ -15,7 +15,7 @@ candidates to the user and continue the chat with a company number or name.
 Environment (live mode):
   GOOGLE_API_KEY              Google AI Studio API key (required)
   COMPANIES_HOUSE_API_KEY     Companies House REST API key (required)
-  GEMINI_MODEL                Optional model override (default: gemini-3.5-flash-lite)
+  GEMINI_MODEL                Optional model override (default: gemini-4-neon)
 
 Usage:
   python examples/gemini_uk_companies_house_handler.py
@@ -36,6 +36,10 @@ from uk_companies_house_handler_common import (  # noqa: E402
 )
 from skillware.core.env import load_env_file  # noqa: E402
 from skillware.core.loader import SkillLoader  # noqa: E402
+
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-4-neon"
 
 
 def _print_needs_input_hint(result: dict) -> None:
@@ -79,7 +83,7 @@ def main() -> None:
     expected_tool_name = SkillLoader._sanitize_gemini_tool_name(
         bundle["manifest"]["name"]
     )
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
     system_instruction = bundle["instructions"]
 

@@ -1,4 +1,5 @@
 import json
+import os
 
 import google.genai as genai
 from google.genai import types
@@ -7,6 +8,10 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+
+# Swap models in one place (env var or default).
+# Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 bundle = SkillLoader.load_skill("compliance/tos_evaluator")
 print(f"Loaded Skill: {bundle['manifest']['name']}")
@@ -27,7 +32,7 @@ user_query = (
 print(f"User: {user_query}")
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
+    model=GEMINI_MODEL,
     contents=user_query,
     config=types.GenerateContentConfig(
         tools=[tool],
@@ -50,7 +55,7 @@ while response.candidates and response.candidates[0].content.parts:
         result = tos_skill.execute(fn_args)
         print(json.dumps(result, indent=2))
         response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+            model=GEMINI_MODEL,
             contents=[
                 "Use this tool result to answer the original request.",
                 {
