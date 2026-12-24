@@ -10,6 +10,7 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Added
 
+- **CLI (`skillware audit`):** Read-only `inspect`, `verify` and `summary` commands for `SkillContext` audit logs, with filters, `--json`, and exit codes `0` / `1` / `2`. `verify_audit_log_detailed()` reports the first broken line and the reason; `verify_audit_log()` keeps its signature and result ([#523](https://github.com/ARPAHLS/skillware/issues/523)).
 - **Skill (`data_engineering/evm_explorer_exporter` v0.1.0):** Paginate Etherscan-class `txlist` / `tokentx` / `internal` (or parse operator CSV via `kb/explorers/`) into canonical transaction rows with truncation flags and `provenance.report_hash` for `finance/wallet_screening` v2 — no forensic scoring ([#518](https://github.com/ARPAHLS/skillware/issues/518), [#527](https://github.com/ARPAHLS/skillware/pull/527)).
 - **Skill (`dev_tools/skill_advisor` v0.1.0):** Offline deterministic intent-to-skill discovery, readiness probing (missing environment variable names without leaking values plus missing Python packages and `pip install "skillware[...]"` hints), multi-step goal routing (`plan_chain` with compound-goal splitting and named YAML chain matching), canonical/sanitized-name deep schema inspection (`inspect_skill`), category browsing (`list_categories`), registry health diagnostics (`service_health`), self-recursion exclusion, low-confidence abstention (`min_confidence=30`), Manifest v2 taxonomy safety advisories (`workflow`, `hardware`/`bioware`, deprecated skills), ready-to-mount `SkillContext` handoff specs, and offline router demo `examples/skill_advisor_demo.py` ([#431](https://github.com/ARPAHLS/skillware/issues/431), [#537](https://github.com/ARPAHLS/skillware/pull/537)).
 - **CLI (`doctor --verify`):** Detect bundles present in the lockfile but absent from the verified selection as `removed`, report them in JSON (`verify.removed` and bundle status `removed` with an empty `digest` and preserved `lockfile_digest`) and human output, and fail verification with exit code `1`; incomplete bundles remain `missing` ([#508](https://github.com/ARPAHLS/skillware/issues/508)).
@@ -19,6 +20,8 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 ### Changed
 
 ### Fixed
+
+- **Core (`verify_audit_log`):** A log with invalid UTF-8 or a non-ASCII hash value now fails verification instead of raising ([#523](https://github.com/ARPAHLS/skillware/issues/523)).
 
 ## [0.6.4] - 2026-12-20
 

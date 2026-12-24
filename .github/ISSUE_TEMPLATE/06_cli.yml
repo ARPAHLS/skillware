@@ -45,6 +45,7 @@ body:
         - skillware (config -> mail) — interactive mail submenu
         - skillware context (brief registry context)
         - skillware chain (list / show / validate / run / dry-run)
+        - skillware audit (inspect / verify / summary)
         - skillware theme (interactive / direct)
         - skillware (config -> theme) — interactive theme submenu
         - skillware (menu 7 / help) — tiered help

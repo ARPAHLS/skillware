@@ -45,6 +45,21 @@ See [examples/skill_context_audit.py](../../examples/skill_context_audit.py) for
 | `audit_log_path` | `Optional[Union[str, Path]]` | Appends tamper-evident, SHA-256 hash-chained JSONL records to disk (thread-safe; continues the chain across restarts). |
 | `audit_meta` | `Optional[Mapping[str, Any]]` | Optional keyword argument on `execute()`, `call()`, `aexecute()`, and `acall()` for `trace_id`, `span_id`, `model`, `prompt_tokens`, and `completion_tokens`. |
 | `verify_audit_log(path)` | `bool` | Offline verifier that validates `prev_hash` and `event_hash` across every line in a JSONL audit log. |
+| `verify_audit_log_detailed(path)` | `AuditVerificationReport` | Same check, with the event counts, the tail hash, and the line number and reason of the first error. |
+
+---
+
+## Review a Log from the Terminal
+
+```bash
+skillware audit inspect logs/skill_audit.jsonl
+skillware audit verify  logs/skill_audit.jsonl
+skillware audit summary logs/skill_audit.jsonl
+```
+
+The commands never write to the log. `verify` exits `0` when the chain is valid, `1` when it is not, and `2` when the file cannot be read. See [skillware audit](cli.md#skillware-audit) for the filters and `--json`.
+
+The chain shows edits, removed lines and reordering inside the file. It cannot show that events were cut from the end, because every shorter chain is also valid. To detect that, store the event count and `tail_hash` from `verify --json` somewhere else and compare them.
 
 ---
 
