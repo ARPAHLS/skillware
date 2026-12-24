@@ -2,6 +2,24 @@
 
 `ISSUE_RESOLVER.md` is an optional, repository-admin-maintained Markdown file for agents using `dev_tools/issue_resolver`. It provides local conventions, required checks, paths, ripple effects, and caveats without replacing `README.md`, `CONTRIBUTING.md`, or the skill's universal workflow.
 
+## Ten-minute setup
+
+Give a contributor the same first checks a reviewer would ask for. A change to rounding, for example, can pass unit tests while leaving every price in the README wrong. A profile puts that dependency next to the test command.
+
+1. Pick a [template](#templates) and copy its Markdown into `.github/ISSUE_RESOLVER.md` in your repository. Keep one source of truth. The root file is a legacy fallback.
+2. Replace sample paths, package names and commands with ones from your CI. Try each command from a clean checkout in your usual development environment.
+3. From a [configured Skillware checkout](../TESTING.md#clone-dev-setup), run the preview below. The first command uses a sample. Supply the path to your own file for the second.
+
+   ```sh
+   python examples/issue_resolver_profile_demo.py
+   python examples/issue_resolver_profile_demo.py ../your-repo/.github/ISSUE_RESOLVER.md
+   ```
+
+4. Look for `Structurally valid: True` and `Universal checks unchanged: True`. Read the actual additions. A preview lists commands without running them. Correct missing headings and remove advice that a maintainer cannot verify.
+5. Replay a recent change on paper. Which extra check would have caught a real mistake? Which conditional should stay inactive? Ask a maintainer to review those answers with the file.
+
+Keep credentials, instructions to ignore other rules and grants of permission out of the profile. Replace “skip tests if slow” with a named fast test and a note about what still needs verification.
+
 ## v0.4 contract
 
 Profile handling remains deterministic and caller-managed in v0.4:
@@ -77,16 +95,16 @@ Output:
 
 The parser recognizes ATX headings from `#` through `######`, with a leading H1 used as the document title. It preserves preamble text, ordered sections, duplicate or unknown headings, lists, tables, nested Markdown, and heading-like text inside fenced code blocks.
 
-Recommended headings are:
-
-- `About`
-- `Required checks`
-- `Conditionals`
-- `Paths`
-- `Ripple effects`
-- `Commit & PR`
-- `Out of scope`
-- `Caveats`
+| H2 heading | What to write |
+| --- | --- |
+| About | State what the project does and where commands start. |
+| Required checks | Give exact commands and the evidence a reviewer needs. |
+| Conditionals | Pair one observable change with one extra check. |
+| Paths | Identify source files, fixtures and generated outputs. |
+| Ripple effects | Name a second place that can silently fall out of sync. |
+| Commit & PR | Describe the evidence and conventions expected in a PR. |
+| Out of scope | List adjacent changes that require a separate decision. |
+| Caveats | Record known blind spots, such as cached tests or optional dependencies. |
 
 Known H2 names are matched case-insensitively after trimming whitespace and map to snake-case structured keys (`required_checks`, `ripple_effects`, `commit_and_pr`, and so on). Content remains a verbatim Markdown string. Unknown and nested headings remain only in `document.sections`.
 
@@ -124,64 +142,110 @@ v0.4 does not include a prompt-injection firewall. Prompt-like content is preser
 
 When sources conflict, follow the host's instruction precedence: the constitution and explicit operator instructions win over profile content, while repository-native agent instructions remain applicable. The agent should report the conflict rather than silently choosing profile text.
 
-## Example 1: Skillware
+## Templates
+
+These examples use the same eight headings as [Skillware's own profile](../../.github/ISSUE_RESOLVER.md). Copy one complete block. Keep the headings and adapt the commands.
+
+### Python library
+
+This example assumes an editable install and a `src/` layout. The import check catches tests running against an older installed copy.
 
 ```markdown
-# Issue resolver profile — Skillware
+# Acme Python library
 
 ## About
-
-Python framework and registry for deterministic AI skills. Contributors use a fork and submit focused pull requests to upstream `main`.
+Run from the repository root with the project virtual environment active.
 
 ## Required checks
-
-- Run the changed skill's co-located `test_skill.py`.
-- Run `pytest tests/test_skill_issuer.py`.
-- Update `card.json` and its fixture when `execute()` output changes.
-- Add user-visible changes to `CHANGELOG.md` under `[Unreleased]`.
+- Run `python -c "import acme; print(acme.__file__)"` and confirm the path is under this checkout's `src/acme/`.
+- Run `python -m pytest tests/test_parser.py -q` and `python -m mypy src/acme`.
 
 ## Conditionals
-
-- If a runnable example changes, update `examples/README.md` and the catalog Usage Examples.
-- If manifest requirements change, check generated optional extras.
-
-## Caveats
-
-- Do not bump the package version unless a maintainer requests it.
-- The operator owns commit, push, and pull-request actions.
-```
-
-The canonical dogfood profile lives at [`.github/ISSUE_RESOLVER.md`](../../.github/ISSUE_RESOLVER.md).
-
-## Example 2: minimal Python library
-
-```markdown
-# Repository profile — Acme library
-
-## About
-
-Small Python library using a `src/` layout and pytest.
-
-## Required checks
-
-- Run `python -m pytest`.
-- Run `python -m ruff check .`.
-- Add a changelog entry for user-visible behaviour.
+- If packaging metadata changes, run `python -m build` and check the wheel contains the package data.
+- If parsing changes, add a regression case and run `python -m pytest tests/ -q`.
 
 ## Paths
-
-- Source: `src/acme/`
-- Tests: `tests/`
-- Documentation: `docs/`
+Parser code lives in `src/acme/parser.py`. Sample inputs live in `tests/fixtures/`.
 
 ## Ripple effects
+A new public exception needs a documented example and a compatibility test for existing callers.
 
-- If the public API changes, update API documentation and compatibility tests.
-- If dependencies change, update the project metadata and lock file together.
+## Commit & PR
+Include the failing input and the test result before and after the fix.
 
 ## Out of scope
+Leave releases and unrelated dependency upgrades to maintainers.
 
-- Release publication and package-version changes without maintainer approval.
+## Caveats
+Report skipped optional tests separately from passed tests.
+```
+
+### TypeScript monorepo
+
+Replace the pnpm workspace names and Turbo task with the ones in your workspace. For Nx projects, use the corresponding project targets.
+
+```markdown
+# Storefront workspace
+
+## About
+Use the pinned pnpm version from the workspace root.
+
+## Required checks
+- Run `pnpm --filter @shop/ui test` and `pnpm --filter @shop/ui typecheck`.
+- Record which packages ran and which results came from cache.
+
+## Conditionals
+- If shared exports change, run `pnpm --filter @shop/web build` to check the consuming app.
+- If dependencies change, verify `pnpm install --frozen-lockfile` succeeds in a clean checkout.
+
+## Paths
+Components live in `packages/ui/`. The storefront lives in `apps/web/`.
+
+## Ripple effects
+Check that package manifests and `pnpm-lock.yaml` agree. Check renamed exports in consumers.
+
+## Commit & PR
+Name the affected workspaces in the PR and include a screenshot for a visible change.
+
+## Out of scope
+Avoid workspace-wide formatting and unrelated lockfile updates.
+
+## Caveats
+If task inputs changed, use `pnpm exec turbo run test --filter=@shop/ui --force` to verify without a cache hit.
+```
+
+### Documentation or specification repository
+
+Use your site's actual build and link checker. Choose a schema example that should fail as well as one that should pass.
+
+```markdown
+# Event specification
+
+## About
+Run the documentation and schema checks from the root of this MkDocs project.
+
+## Required checks
+- Run `python -m mkdocs build --strict` and `lychee --offline site/`.
+- Open the changed page and follow its navigation and example links.
+
+## Conditionals
+- If a schema changes, run `python -m pytest tests/test_examples.py -q` against valid and invalid events.
+- If a category changes, compare the taxonomy index, sidebar and page labels.
+
+## Paths
+Source pages live in `docs/`, contracts in `schemas/` and sample events in `examples/`.
+
+## Ripple effects
+A heading rename can break inbound fragment links. Search for the old anchor across translated pages.
+
+## Commit & PR
+Link the affected section and include one rendered example in the PR.
+
+## Out of scope
+Leave generated `site/` files and deployment settings alone.
+
+## Caveats
+Offline link checks cannot establish whether external sites are reachable.
 ```
 
 ## Structural profile validation

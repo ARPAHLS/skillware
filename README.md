@@ -125,21 +125,21 @@ Skillware/
 
 ## Supported Agent Skill Categories
 
-Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Crawl map: [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md).
+35 curated skills across 14 categories (sorted by skill count, then alphabetically). Category hubs live under `docs/skills/<category>/`. Full catalog: [Skill library](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/README.md). Crawl map: [documentation sitemap](https://github.com/ARPAHLS/skillware/blob/main/docs/sitemap.md).
 
 | Category | Skills | Description |
 | :--- | :---: | :--- |
-| [Data Engineering](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/data_engineering/README.md) | 5 | Datasets, generation, and ETL-style tooling |
-| [Compliance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
+| [Data Engineering](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/data_engineering/README.md) | 6 | Datasets, generation, and ETL-style tooling |
 | [DeFi](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/defi/README.md) | 4 | On-chain ops, trading, and agent wallet management |
+| [Compliance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/compliance/README.md) | 3 | Privacy, policy, and regulatory guardrails |
 | [Finance](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/finance/README.md) | 3 | Fintech, blockchain, payments, and financial services |
 | [Monitoring](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/monitoring/README.md) | 3 | Agent loop observability, budget gates, RPC health, and task control |
 | [Office](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/office/README.md) | 3 | Documents, desktop work, and productivity automation |
 | [Security](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/security/README.md) | 3 | Defenses for untrusted input reaching logical systems |
 | [Creative](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/creative/README.md) | 2 | Image processing, media editing, and creative utilities |
+| [Dev Tools](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/dev_tools/README.md) | 2 | Developer workflows, skill routing, repo tooling, and coding |
 | [Optimization](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/optimization/README.md) | 2 | Middleware, efficiency, and token economics |
 | [Bio](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/bio/README.md) | 1 | Life sciences, bioinformatics, genomics, and biotechnology |
-| [Dev Tools](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/dev_tools/README.md) | 1 | Developer workflows, repo tooling, and coding |
 | [Linguistics](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/linguistics/README.md) | 1 | Language adapters and internet-register lexicons |
 | [Networking](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/networking/README.md) | 1 | Egress proxy rotation, multi-region inspection, and transport middleware |
 | [Wellness](https://github.com/ARPAHLS/skillware/blob/main/docs/skills/wellness/README.md) | 1 | Coaching guardrails and mental health support |
@@ -282,7 +282,7 @@ If you use Skillware in research or products, please cite it using [CITATION.cff
 
 For questions, suggestions, or contributions, please open an issue or reach out to us:
 
-*   **Email**: [skillware-os@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:skillware-os@arpacorp.net)
+*   **Email**: [skillware-os@arpacorp.net](mailto:skillware-os@arpacorp.net)
 *   **Enterprise**: [skills@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:skills@arpacorp.net) — enterprise skills, chaining, and forward deployed engineering
 *   **Security**: [security@arpacorp.net](https://github.com/ARPAHLS/skillware/blob/main/mailto:security@arpacorp.net) — report bugs, vulnerabilities, or other sensitive issues (see [SECURITY.md](https://github.com/ARPAHLS/skillware/blob/main/SECURITY.md))
 *   **Issues**: [GitHub Issues](https://github.com/arpahls/skillware/issues)

@@ -1,0 +1,48 @@
+{
+  "samples": [
+    {
+      "status": "ok",
+      "rows": [
+        {
+          "hash": "0xabc",
+          "from": "0x1111111111111111111111111111111111111111",
+          "to": "0x2222222222222222222222222222222222222222",
+          "value": "1.5",
+          "token": "ETH",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "direction": "out"
+        }
+      ],
+      "row_count": 1,
+      "truncated": false,
+      "pages_fetched": 1,
+      "source": "explorer",
+      "chain": "ethereum",
+      "address": "0x1111111111111111111111111111111111111111",
+      "mode": "txlist",
+      "provenance": {
+        "report_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "generator": "skillware/data_engineering/evm_explorer_exporter v0.1.0"
+      }
+    },
+    {
+      "status": "ok",
+      "rows": [],
+      "row_count": 0,
+      "truncated": false,
+      "pages_fetched": 0,
+      "source": "csv",
+      "path": "/data/export.csv",
+      "mapping_profile": "etherscan_csv",
+      "provenance": {
+        "report_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "generator": "skillware/data_engineering/evm_explorer_exporter v0.1.0"
+      }
+    },
+    {
+      "status": "missing_config",
+      "error": "ETHERSCAN_API_KEY is required for fetch_address_txs.",
+      "chain": "ethereum"
+    }
+  ]
+}

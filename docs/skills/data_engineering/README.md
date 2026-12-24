@@ -10,6 +10,7 @@ This hub is the documentation landing page for Skillware **data engineering** ag
 
 | Skill | ID | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- |
+| **[EVM Explorer Exporter](evm_explorer_exporter.md)** | `data_engineering/evm_explorer_exporter` | `0.1.0` (23 Dec 2026) | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Explorer API or CSV export into canonical EVM tx rows for wallet_screening. |
 | **[Synthetic Data Generator](synthetic_generator.md)** | `data_engineering/synthetic_generator` | `0.1.3` (22 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Generates high-entropy structured synthetic data for model fine-tuning to avoid mode collapse. |
 | **[Novelty Extractor](novelty_extractor.md)** | `data_engineering/novelty_extractor` | `0.1.0` (16 Jul 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Filters a text dataset by semantic novelty, retaining only chunks that carry new information above a configurable threshold. |
 | **[Semantic Web Proxy](semantic_web_proxy.md)** | `data_engineering/semantic_web_proxy` | `0.1.0` (5 Sep 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Converts a live web page or raw HTML into token-efficient Markdown, text, or JSON, stripping boilerplate behind an SSRF guard and reporting estimated token savings. |
@@ -21,6 +22,7 @@ This hub is the documentation landing page for Skillware **data engineering** ag
 - Fetch a page to token-efficient Markdown, then keep only novel chunks: `data_engineering/semantic_web_proxy` → `data_engineering/novelty_extractor`.
 - Harmonize mixed-unit records before analysis or actuation: `data_engineering/unit_normalizer` (`normalize_table` for CSV columns, `parse_quantity` for document strings). Continuous sensor streams belong to `data_engineering/telemetry_normalizer`.
 - Build a fine-tune corpus: `data_engineering/synthetic_generator` (optional Gemini / Anthropic backends).
+- Export explorer or CSV history, then screen: `data_engineering/evm_explorer_exporter` → `finance/wallet_screening`.
 
 ## Load by registry ID
 

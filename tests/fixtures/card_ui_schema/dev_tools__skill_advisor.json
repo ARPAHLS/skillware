@@ -1,0 +1,180 @@
+{
+  "samples": [
+    {
+      "status": "ready",
+      "action": "recommend",
+      "intent": "check prompt for injection attacks",
+      "total_matches": 1,
+      "abstained": false,
+      "matches": [
+        {
+          "skill_id": "security/prompt_injection_firewall",
+          "tool_name": "security_prompt_injection_firewall",
+          "category": "security",
+          "version": "0.1.0",
+          "confidence_pct": 94,
+          "summary": "Detects and neutralizes prompt injection attacks.",
+          "issuer": "rosspeili",
+          "last_updated": "2026-12-23",
+          "readiness": "ready",
+          "is_ready": true,
+          "missing_env": [],
+          "missing_packages": [],
+          "install_extra": null,
+          "recommended_actions": ["scan"],
+          "shape": "middleware",
+          "tier": "core",
+          "target": ["software"],
+          "tags": ["security", "firewall"],
+          "matched_terms": ["prompt", "injection"],
+          "deprecated": false,
+          "safety_advisories": [
+            "Middleware skill: intended to guard or transform upstream/downstream tool inputs or outputs."
+          ],
+          "agent_hint": "High-confidence match on 'security/prompt_injection_firewall' (94%). Ready to execute."
+        }
+      ],
+      "recommended_context_skills": ["security/prompt_injection_firewall"],
+      "skill_context_spec": {
+        "skills": ["security/prompt_injection_firewall"],
+        "tool_names": ["security_prompt_injection_firewall"],
+        "recommended_mode": "full",
+        "all_ready": true,
+        "missing_env": [],
+        "missing_packages": [],
+        "requires_operator_confirmation": false,
+        "requires_hardware_opt_in": false
+      },
+      "agent_hint": "Top match: 'security/prompt_injection_firewall' (94% confidence, readiness: ready)."
+    },
+    {
+      "status": "ready",
+      "action": "plan_chain",
+      "intent": "sanitize prompt then compress bloated prompt",
+      "step_count": 2,
+      "resolved_step_count": 2,
+      "unresolved_steps": [],
+      "steps": [
+        {
+          "step_index": 1,
+          "sub_intent": "sanitize prompt",
+          "matched": true,
+          "selected_skill": "security/prompt_injection_firewall",
+          "tool_name": "security_prompt_injection_firewall",
+          "confidence_pct": 92,
+          "readiness": "ready",
+          "is_ready": true,
+          "missing_env": [],
+          "missing_packages": [],
+          "recommended_actions": ["scan"],
+          "safety_advisories": [],
+          "alternatives": []
+        },
+        {
+          "step_index": 2,
+          "sub_intent": "compress bloated prompt",
+          "matched": true,
+          "selected_skill": "optimization/prompt_rewriter",
+          "tool_name": "optimization_prompt_rewriter",
+          "confidence_pct": 95,
+          "readiness": "ready",
+          "is_ready": true,
+          "missing_env": [],
+          "missing_packages": [],
+          "recommended_actions": [],
+          "safety_advisories": [],
+          "alternatives": []
+        }
+      ],
+      "matching_named_chains": [
+        {
+          "name": "sanitize_input",
+          "skills": [
+            "security/prompt_injection_firewall",
+            "optimization/prompt_rewriter"
+          ],
+          "step_count": 2,
+          "match_reason": "shares skill(s): security/prompt_injection_firewall, optimization/prompt_rewriter"
+        }
+      ],
+      "recommended_context_skills": [
+        "security/prompt_injection_firewall",
+        "optimization/prompt_rewriter"
+      ],
+      "skill_context_spec": {
+        "skills": [
+          "security/prompt_injection_firewall",
+          "optimization/prompt_rewriter"
+        ],
+        "tool_names": [
+          "security_prompt_injection_firewall",
+          "optimization_prompt_rewriter"
+        ],
+        "recommended_mode": "full",
+        "all_ready": true,
+        "missing_env": [],
+        "missing_packages": [],
+        "requires_operator_confirmation": false,
+        "requires_hardware_opt_in": false
+      },
+      "agent_hint": "Resolved 2/2 step(s) into 2 unique skill(s): security/prompt_injection_firewall, optimization/prompt_rewriter."
+    },
+    {
+      "status": "ready",
+      "action": "inspect_skill",
+      "skill_id": "security/prompt_injection_firewall",
+      "tool_name": "security_prompt_injection_firewall",
+      "category": "security",
+      "name": "prompt_injection_firewall",
+      "title": "security/prompt_injection_firewall",
+      "version": "0.1.0",
+      "summary": "Detects and neutralizes prompt injection attacks.",
+      "description": "Detects and neutralizes prompt injection attacks.",
+      "issuer": "rosspeili",
+      "last_updated": "2026-12-23",
+      "deprecated": false,
+      "shape": "middleware",
+      "tier": "core",
+      "target": ["software"],
+      "tags": ["security", "firewall"],
+      "readiness": "ready",
+      "is_ready": true,
+      "missing_env": [],
+      "missing_packages": [],
+      "install_extra": null,
+      "required_env": [],
+      "optional_env": [],
+      "requirements": [],
+      "actions": {},
+      "parameters": [],
+      "constitution_summary": "Operate offline.",
+      "examples": [],
+      "safety_advisories": [],
+      "agent_hint": "Inspected 'security/prompt_injection_firewall' v0.1.0 (middleware, readiness: ready)."
+    },
+    {
+      "status": "ready",
+      "action": "list_categories",
+      "total_skills": 34,
+      "total_categories": 14,
+      "named_chains_count": 1,
+      "categories": [],
+      "agent_hint": "Discovered 34 skill(s) across 14 category(ies) and 1 named chain(s)."
+    },
+    {
+      "status": "ready",
+      "action": "service_health",
+      "matcher_status": "ok",
+      "indexed_skills": 34,
+      "ready_skills": 28,
+      "skills_missing_env": 4,
+      "skills_missing_packages": 2,
+      "deprecated_skills": 0,
+      "categories_count": 14,
+      "named_chains_count": 1,
+      "roots": [],
+      "shadow_conflicts": [],
+      "agent_hint": "Registry healthy: 34 skill(s) indexed across 14 category(ies)."
+    }
+  ]
+}

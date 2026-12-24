@@ -120,6 +120,7 @@ ctx_safe = SkillContext(allow_hardware_execution=False)
 | Pattern | Script |
 | :--- | :--- |
 | Stateless prompt caching (offline multi-provider) | [`prompt_caching_demo.py`](../../examples/prompt_caching_demo.py) |
+| Dynamic skill routing (`dev_tools/skill_advisor` -> `SkillContext`) | [`skill_advisor_demo.py`](../../examples/skill_advisor_demo.py) |
 | `SkillContext` + optional Gemini loop | [`skill_context_gemini_loop.py`](../../examples/skill_context_gemini_loop.py) |
 | Async tool loop + `SkillContext.aexecute` | [`async_tool_loop.py`](../../examples/async_tool_loop.py) |
 | Named chain (`run_chain`, local) | [`sanitize_input_chain_demo.py`](../../examples/sanitize_input_chain_demo.py) |
@@ -198,6 +199,12 @@ All [skill catalog pages](../skills/README.md) include compact **Usage Examples*
 agent loop. It either calls `skill.execute(...)` directly or loads multiple
 skills in one harness.
 
+**Issue Resolver** — Run `python examples/issue_resolver_profile_demo.py` from a
+[configured checkout](../TESTING.md#clone-dev-setup) to compare the standard
+verify checklist with a [repository profile](../contributing/issue_resolver_profile.md)
+offline. The three provider loops fetch public profiles after `prepare` and
+forward them as untrusted `profile_context` alongside the issue and README.
+
 **Suggested DeFi pre-trade host path:** optional `security/drainer_pattern_guard`
 (when shipped) → `defi/token_security_scanner` → `defi/evm_reader` → `defi/evm_tx_handler`
 preview/execute. Optional large-holder EOAs → `finance/wallet_screening`.
@@ -226,7 +233,10 @@ the address book.
 | `data_engineering/semantic_web_proxy` | `semantic_web_proxy_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `data_engineering/telemetry_normalizer` | `telemetry_normalizer_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `data_engineering/unit_normalizer` | `unit_normalizer_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
+| `data_engineering/evm_explorer_exporter` | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `dev_tools/issue_resolver` | - | `gemini_issue_resolver.py` | `claude_issue_resolver.py` | (catalog page) | (catalog page) | `ollama_issue_resolver.py` |
+| `dev_tools/issue_resolver` | `issue_resolver_profile_demo.py` | `gemini_issue_resolver.py` | `claude_issue_resolver.py` | (catalog page) | (catalog page) | `ollama_issue_resolver.py` |
+| `dev_tools/skill_advisor` | `skill_advisor_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `wellness/mental_coach` | `mental_coach_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `linguistics/korean_slang` | `korean_slang_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |
 | `defi/evm_reader` | `evm_reader_demo.py` (local execute) | (catalog page) | (catalog page) | (catalog page) | (catalog page) | (catalog page) |

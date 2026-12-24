@@ -1,0 +1,73 @@
+{
+    "name": "Skill Advisor",
+    "description": "Deterministic, offline intent-to-skill discovery, readiness auditing, multi-step goal routing, and schema inspection against the local Skillware registry.",
+    "issuer": {
+        "name": "Ross Peili",
+        "email": "vpeilivanidis@gmail.com",
+        "github": "rosspeili",
+        "org": "ARPAHLS"
+    },
+    "icon": "compass",
+    "color": "#0EA5E9",
+    "ui_schema": {
+        "type": "card",
+        "fields": [
+            {
+                "key": "status",
+                "label": "Status"
+            },
+            {
+                "key": "action",
+                "label": "Action"
+            },
+            {
+                "key": "total_matches",
+                "label": "Matches"
+            },
+            {
+                "key": "abstained",
+                "label": "Abstained"
+            },
+            {
+                "key": "recommended_context_skills",
+                "label": "Recommended Skills"
+            },
+            {
+                "key": "skill_context_spec.all_ready",
+                "label": "All Ready"
+            },
+            {
+                "key": "skill_context_spec.requires_operator_confirmation",
+                "label": "Confirmation Required"
+            },
+            {
+                "key": "step_count",
+                "label": "Planned Steps"
+            },
+            {
+                "key": "resolved_step_count",
+                "label": "Resolved Steps"
+            },
+            {
+                "key": "skill_id",
+                "label": "Inspected Skill"
+            },
+            {
+                "key": "readiness",
+                "label": "Readiness"
+            },
+            {
+                "key": "total_categories",
+                "label": "Categories"
+            },
+            {
+                "key": "indexed_skills",
+                "label": "Indexed Skills"
+            },
+            {
+                "key": "agent_hint",
+                "label": "Agent Hint"
+            }
+        ]
+    }
+}

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """CI smoke tests for local-execute examples (no live API keys required).
 
 Addresses #237: automated regression net for offline demo scripts under examples/
@@ -21,6 +22,29 @@ EXAMPLES_DIR = REPO_ROOT / "examples"
 # Curated local-execute examples that run entirely offline without API keys or live network.
 # Tuple format: (script_filename, [expected_output_substrings])
 LOCAL_EXECUTE_SMOKE_SCRIPTS: List[Tuple[str, List[str]]] = [
+    (
+        "skill_advisor_demo.py",
+        [
+            "dev_tools/skill_advisor Offline Router Demo",
+            "Registry health: ok",
+            "Single-intent recommend: security/prompt_injection_firewall",
+            "Out-of-scope query: abstained=True",
+            "Multi-step plan_chain: resolved 2/2 steps",
+            "Mounted SkillContext with 2 skills",
+            "Skill advisor router demo completed successfully.",
+        ],
+    ),
+    (
+        "issue_resolver_profile_demo.py",
+        [
+            "Structurally valid: True",
+            "Parse status: ok",
+            "Profile applied: False -> True",
+            "Universal checks unchanged: True",
+            "tests/test_format.py",
+            "half-cent examples",
+        ],
+    ),
     (
         "skill_context_audit.py",
         [

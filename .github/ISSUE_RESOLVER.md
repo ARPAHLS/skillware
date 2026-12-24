@@ -19,10 +19,10 @@ Skillware is a Python framework and registry for deterministic, self-contained A
 Apply every check that matches the change type before requesting review:
 
 - **Any user-visible change:** add an entry under `CHANGELOG.md` → `[Unreleased]`
-- **Registry skill change:** run `pytest skills/<category>/<skill>/test_skill.py -q`
+- **Registry skill change:** run `pytest skills/<category>/<skill>/test_skill.py -q` and `pytest tests/test_loader.py -q` (full-registry adapter contract matrix)
 - **Manifest / issuer / packaging:** run `pytest tests/test_skill_issuer.py -q`
 - **`execute()` output shape change:** update `card.json` and `tests/fixtures/card_ui_schema/<category>__<skill>.json` together
-- **Examples index or agent-loops matrix change:** run `pytest tests/test_registry_docs.py -q`
+- **Examples index or agent-loops matrix change:** run `pytest tests/test_registry_docs.py tests/test_examples_smoke.py -q`
 - **Catalog Usage Examples / five-provider snippets:** run `pytest tests/test_skill_docs.py -q`
 - Run `ruff check --config pyproject.toml .` to lint the repository and `mypy skillware --config-file pyproject.toml` to type-check the framework.
 - **Before handoff:** `python -m black --check .`, `flake8`, and relevant pytest subsets per [CONTRIBUTING.md](../CONTRIBUTING.md)

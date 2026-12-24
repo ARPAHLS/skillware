@@ -69,6 +69,7 @@ Skills tailored for generating, parsing, and orchestrating large datasets for ma
 
 | Skill | ID | Shape | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **[EVM Explorer Exporter](data_engineering/evm_explorer_exporter.md)** | `data_engineering/evm_explorer_exporter` | `workflow` | `0.1.0` (23 Dec 2026) | [@Hendobox](https://github.com/Hendobox) ([@ARPAHLS](https://github.com/ARPAHLS)) | Explorer API or CSV export into canonical EVM tx rows for wallet_screening. |
 | **[Synthetic Data Generator](data_engineering/synthetic_generator.md)** | `data_engineering/synthetic_generator` | `atomic` | `0.1.3` (22 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Generates high-entropy structured synthetic data for model fine-tuning to avoid mode collapse. |
 | **[Novelty Extractor](data_engineering/novelty_extractor.md)** | `data_engineering/novelty_extractor` | `atomic` | `0.1.0` (16 Jul 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Filters a text dataset by semantic novelty, retaining only chunks that carry new information above a configurable threshold. |
 | **[Semantic Web Proxy](data_engineering/semantic_web_proxy.md)** | `data_engineering/semantic_web_proxy` | `atomic` | `0.1.0` (5 Sep 2026) | [@rizzoMartin](https://github.com/rizzoMartin) ([@ARPAHLS](https://github.com/ARPAHLS)) | Converts a live web page or raw HTML into token-efficient Markdown, text, or JSON, stripping boilerplate behind an SSRF guard and reporting estimated token savings. |
@@ -105,6 +106,7 @@ Skills that assist developers in understanding codebases, planning changes, and 
 | Skill | ID | Shape | Version | Issuer | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **[Issue Resolver](dev_tools/issue_resolver.md)** | `dev_tools/issue_resolver` | `workflow` | `0.4.0` (20 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | GitHub issue URL prep, optional caller-fetched repository profiles, nine-stage agent workflow, conditional verify/commit gates, and commit-message validation. |
+| **[Skill Advisor](dev_tools/skill_advisor.md)** | `dev_tools/skill_advisor` | `atomic` | `0.1.0` (23 Dec 2026) | [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS)) | Offline intent-to-skill discovery, readiness probing, multi-step goal routing (`plan_chain`), schema inspection, and `SkillContext` handoff specs. |
 
 ## Monitoring
 Observability and guardrails for long-running autonomous agent loops.

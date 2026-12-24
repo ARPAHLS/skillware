@@ -71,9 +71,9 @@ Union of non-core `requirements` from every skill in the category.
 | `bio` | `bio/sequence_ops` | `biopython>=1.83` |
 | `compliance` | `compliance/mica_module`, `compliance/pii_masker`, `compliance/tos_evaluator` | `google-genai` |
 | `creative` | `creative/bg_remover`, `creative/deck_builder` | `onnxruntime`, `pillow`, `python-pptx>=1.0.0`, `rembg>=2.0.0` |
-| `data_engineering` | `data_engineering/novelty_extractor`, `data_engineering/semantic_web_proxy`, `data_engineering/synthetic_generator`, `data_engineering/telemetry_normalizer`, `data_engineering/unit_normalizer` | `fastembed`, `numpy`, `trafilatura>=2.0.0` |
+| `data_engineering` | `data_engineering/evm_explorer_exporter`, `data_engineering/novelty_extractor`, `data_engineering/semantic_web_proxy`, `data_engineering/synthetic_generator`, `data_engineering/telemetry_normalizer`, `data_engineering/unit_normalizer` | `fastembed`, `numpy`, `trafilatura>=2.0.0` |
 | `defi` | `defi/evm_reader`, `defi/evm_tx_handler`, `defi/gas_estimator`, `defi/token_security_scanner` | `web3>=6.0.0` |
-| `dev_tools` | `dev_tools/issue_resolver` | *(none today)* |
+| `dev_tools` | `dev_tools/issue_resolver`, `dev_tools/skill_advisor` | *(none today)* |
 | `finance` | `finance/ephemeral_wallet`, `finance/uk_companies_house_handler`, `finance/wallet_screening` | `eth_account` |
 | `linguistics` | `linguistics/korean_slang` | *(none today)* |
 | `monitoring` | `monitoring/token_limiter`, `monitoring/kpi_gate`, `monitoring/rpc_health_probe` | *(none today)* |
@@ -101,6 +101,7 @@ One extra per bundled registry skill. Naming: `{category}_{skill_name}` (registr
 | `compliance_tos_evaluator` | `compliance/tos_evaluator` | *(none today)* | Use this extra in docs and installs |
 | `creative_bg_remover` | `creative/bg_remover` | `rembg>=2.0.0`, `pillow`, `onnxruntime` | |
 | `creative_deck_builder` | `creative/deck_builder` | `python-pptx>=1.0.0`, `pillow` | Editable PowerPoint presentation assembly |
+| `data_engineering_evm_explorer_exporter` | `data_engineering/evm_explorer_exporter` | *(none today)* | Uses core `requests`; explorer via credential |
 | `data_engineering_novelty_extractor` | `data_engineering/novelty_extractor` | `fastembed`, `numpy` | |
 | `data_engineering_semantic_web_proxy` | `data_engineering/semantic_web_proxy` | `trafilatura>=2.0.0` | |
 | `data_engineering_semantic_web_proxy_tokenizer` | `data_engineering/semantic_web_proxy` | `tiktoken` | Optional exact `cl100k_base` token counts; without it the skill falls back to its offline heuristic |
@@ -112,6 +113,7 @@ One extra per bundled registry skill. Naming: `{category}_{skill_name}` (registr
 | `defi_gas_estimator` | `defi/gas_estimator` | *(none today)* | Uses core `requests`; RPC via `evm_config` |
 | `defi_token_security_scanner` | `defi/token_security_scanner` | *(none today)* | Use this extra in docs and installs |
 | `dev_tools_issue_resolver` | `dev_tools/issue_resolver` | *(none today)* | Use this extra in docs and installs |
+| `dev_tools_skill_advisor` | `dev_tools/skill_advisor` | *(none today)* | Offline registry routing; zero external deps |
 | `finance_ephemeral_wallet` | `finance/ephemeral_wallet` | `eth_account` | Live EIP-3009 signing |
 | `finance_uk_companies_house_handler` | `finance/uk_companies_house_handler` | *(none today)* | Use this extra in docs and installs |
 | `finance_wallet_screening` | `finance/wallet_screening` | *(none today)* | Use this extra in docs and installs |

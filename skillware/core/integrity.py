@@ -12,11 +12,16 @@ produces the same digest on any machine, in any directory.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import os
+import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from uuid import uuid4
 
 BUNDLE_CORE_FILES: Tuple[str, ...] = (
     "manifest.yaml",
@@ -25,16 +30,29 @@ BUNDLE_CORE_FILES: Tuple[str, ...] = (
     "card.json",
 )
 LOCKFILE_SCHEMA = "skillware-lockfile/1"
+LOCKFILE_SIGNING_KEY_ENV = "SKILLWARE_LOCKFILE_SIGNING_KEY"
+SIGNATURE_ALGORITHM = "hmac-sha256"
+SIGNATURE_SUFFIX = ".sig"
 
 STATUS_COMPUTED = "computed"
 STATUS_MATCH = "match"
 STATUS_DRIFT = "drift"
 STATUS_NEW = "new"
 STATUS_MISSING = "missing"
+STATUS_REMOVED = "removed"
+
+STATUS_SIGNATURE_SIGNED = "signed"
+STATUS_SIGNATURE_VALID = "valid"
+STATUS_SIGNATURE_MISSING_KEY = "missing_key"
+STATUS_SIGNATURE_MISSING_LOCKFILE = "missing_lockfile"
+STATUS_SIGNATURE_MISSING_SIGNATURE = "missing_signature"
+STATUS_SIGNATURE_MALFORMED = "malformed_signature"
+STATUS_SIGNATURE_MISMATCH = "mismatch"
 
 _IGNORED_DIR_NAMES = frozenset({"__pycache__"})
 _IGNORED_FILE_NAMES = frozenset({".DS_Store"})
 _IGNORED_FILE_SUFFIXES = (".pyc", ".pyo")
+_SIGNATURE_LINE_RE = re.compile(rf"{SIGNATURE_ALGORITHM}:([0-9a-f]{{64}})(?:\r?\n)?")
 
 DIGEST_PREFIX = "sha256:"
 
@@ -80,12 +98,36 @@ class BundleVerdict:
 
 
 @dataclass(frozen=True)
+class SignatureReport:
+    """Result of signing or verifying a lockfile signature."""
+
+    enabled: bool
+    ok: bool
+    status: str
+    algorithm: str = SIGNATURE_ALGORITHM
+    sig_file: Optional[str] = None
+    detail: str = ""
+
+    def as_dict(self) -> Dict[str, Any]:
+        """Return a JSON-ready representation of the signature result."""
+        return {
+            "enabled": self.enabled,
+            "ok": self.ok,
+            "status": self.status,
+            "algorithm": self.algorithm,
+            "sig_file": self.sig_file,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True)
 class VerifyReport:
     """Aggregate of every bundle verdict produced by one ``doctor --verify`` run."""
 
     lockfile: Optional[str]
     written: bool
     verdicts: Tuple[BundleVerdict, ...]
+    signature: Optional[SignatureReport] = None
 
     def count(self, status: str) -> int:
         """Return the number of bundles with the given status."""
@@ -112,13 +154,24 @@ class VerifyReport:
         return self.count(STATUS_MISSING)
 
     @property
+    def removed(self) -> int:
+        """Bundles present in the lockfile but absent from the verified set."""
+        return self.count(STATUS_REMOVED)
+
+    @property
     def ok(self) -> bool:
-        """Return True when nothing drifted and nothing is missing."""
-        return self.drifted == 0 and self.missing == 0 and self.new == 0
+        """Return True when nothing drifted, is missing, is untracked, or was removed."""
+        return (
+            self.drifted == 0
+            and self.missing == 0
+            and self.new == 0
+            and self.removed == 0
+            and (self.signature is None or self.signature.ok)
+        )
 
     def as_dict(self) -> Dict[str, Any]:
         """Return a JSON-ready representation of the whole report."""
-        return {
+        payload: Dict[str, Any] = {
             "enabled": True,
             "lockfile": self.lockfile,
             "written": self.written,
@@ -126,9 +179,13 @@ class VerifyReport:
             "drifted": self.drifted,
             "new": self.new,
             "missing": self.missing,
+            "removed": self.removed,
             "ok": self.ok,
             "bundles": [verdict.as_dict() for verdict in self.verdicts],
         }
+        if self.signature is not None:
+            payload["signature"] = self.signature.as_dict()
+        return payload
 
 
 def hash_file(path: Path) -> str:
@@ -208,12 +265,7 @@ def compute_fingerprints(
     }
 
 
-def load_lockfile(path: Path) -> Optional[Dict[str, Any]]:
-    """Read a lockfile, or return None when it does not exist yet."""
-    if not path.is_file():
-        return None
-    with open(path, encoding="utf-8") as handle:
-        payload = json.load(handle)
+def _validate_lockfile_payload(payload: Any, path: Path) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError(f"Lockfile {path} is not a JSON object")
     schema = payload.get("schema")
@@ -227,13 +279,82 @@ def load_lockfile(path: Path) -> Optional[Dict[str, Any]]:
     return payload
 
 
-def write_lockfile(
-    path: Path,
+def load_lockfile(path: Path) -> Optional[Dict[str, Any]]:
+    """Read a lockfile, or return None when it does not exist yet."""
+    if not path.is_file():
+        return None
+    with open(path, encoding="utf-8") as handle:
+        payload = json.load(handle)
+    return _validate_lockfile_payload(payload, path)
+
+
+def signature_path_for(lockfile_path: Path) -> Path:
+    """Return the detached signature path for ``lockfile_path``."""
+    return lockfile_path.with_name(f"{lockfile_path.name}{SIGNATURE_SUFFIX}")
+
+
+def _signature_hex(lockfile_bytes: bytes, signing_key: str) -> str:
+    return hmac.new(
+        signing_key.encode("utf-8"), lockfile_bytes, hashlib.sha256
+    ).hexdigest()
+
+
+def sign_lockfile_bytes(lockfile_bytes: bytes, signing_key: str) -> str:
+    """Return an ``hmac-sha256:...`` signature line for raw lockfile bytes."""
+    if not signing_key or not signing_key.strip():
+        raise ValueError("Lockfile signing key must be non-empty")
+    return f"{SIGNATURE_ALGORITHM}:{_signature_hex(lockfile_bytes, signing_key)}"
+
+
+def parse_lockfile_signature(signature_text: str) -> Optional[str]:
+    """Return the lowercase hex digest from a detached signature line, or None."""
+    match = _SIGNATURE_LINE_RE.fullmatch(signature_text)
+    if match is None:
+        return None
+    return match.group(1)
+
+
+def _get_lockfile_signing_key() -> Optional[str]:
+    from skillware.core.secrets import EnvSecretProvider
+
+    return EnvSecretProvider().get(LOCKFILE_SIGNING_KEY_ENV)
+
+
+def _unlink_if_exists(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _replace_with_retry(source: Path, target: Path) -> None:
+    for attempt in range(6):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.015 * (attempt + 1))
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.parent / f".{path.name}.{uuid4().hex[:8]}.tmp"
+    try:
+        tmp_path.write_bytes(data)
+        _replace_with_retry(tmp_path, path)
+    except Exception:
+        _unlink_if_exists(tmp_path)
+        raise
+
+
+def _lockfile_payload(
     fingerprints: Mapping[str, BundleFingerprint],
     generated_at: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Write a lockfile for ``fingerprints`` and return the payload that was written."""
-    payload: Dict[str, Any] = {
+    return {
         "schema": LOCKFILE_SCHEMA,
         "generated_at": generated_at
         or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -242,10 +363,53 @@ def write_lockfile(
             for bundle_id, fingerprint in sorted(fingerprints.items())
         },
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+
+
+def _serialize_lockfile(payload: Mapping[str, Any]) -> bytes:
+    return (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def write_lockfile(
+    path: Path,
+    fingerprints: Mapping[str, BundleFingerprint],
+    generated_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Write a lockfile atomically for ``fingerprints`` and return its payload."""
+    payload = _lockfile_payload(fingerprints, generated_at=generated_at)
+    _atomic_write_bytes(path, _serialize_lockfile(payload))
+    return payload
+
+
+def write_signed_lockfile(
+    path: Path,
+    fingerprints: Mapping[str, BundleFingerprint],
+    signing_key: str,
+    generated_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Write a lockfile and its detached ``.sig`` atomically, returning the payload."""
+    payload = _lockfile_payload(fingerprints, generated_at=generated_at)
+    lockfile_bytes = _serialize_lockfile(payload)
+    sig_path = signature_path_for(path)
+    sig_bytes = (sign_lockfile_bytes(lockfile_bytes, signing_key) + "\n").encode(
+        "ascii"
     )
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_tmp = path.parent / f".{path.name}.{uuid4().hex[:8]}.tmp"
+    sig_tmp = sig_path.parent / f".{sig_path.name}.{uuid4().hex[:8]}.tmp"
+    try:
+        lock_tmp.write_bytes(lockfile_bytes)
+        sig_tmp.write_bytes(sig_bytes)
+        _replace_with_retry(lock_tmp, path)
+        try:
+            _replace_with_retry(sig_tmp, sig_path)
+        except Exception:
+            _unlink_if_exists(sig_path)
+            raise
+    except Exception:
+        _unlink_if_exists(lock_tmp)
+        _unlink_if_exists(sig_tmp)
+        raise
     return payload
 
 
@@ -253,7 +417,11 @@ def compare_fingerprints(
     fingerprints: Mapping[str, BundleFingerprint],
     lockfile: Optional[Mapping[str, Any]],
 ) -> Tuple[BundleVerdict, ...]:
-    """Compare computed fingerprints against a loaded lockfile."""
+    """Compare computed fingerprints against a loaded lockfile.
+
+    Lockfile entries without a matching fingerprint on disk are reported as
+    ``removed`` with an empty digest.
+    """
     locked: Mapping[str, Any] = {}
     if lockfile:
         locked = lockfile.get("bundles") or {}
@@ -304,7 +472,41 @@ def compare_fingerprints(
                     lockfile_digest=locked_digest,
                 )
             )
+    if isinstance(locked, Mapping):
+        for bundle_id in sorted(locked):
+            if bundle_id in fingerprints:
+                continue
+            entry = locked.get(bundle_id)
+            locked_digest = entry.get("digest") if isinstance(entry, Mapping) else None
+            verdicts.append(
+                BundleVerdict(
+                    bundle_id=bundle_id,
+                    status=STATUS_REMOVED,
+                    digest="",
+                    lockfile_digest=locked_digest,
+                )
+            )
     return tuple(verdicts)
+
+
+def _signature_failure(
+    lockfile_path: Path,
+    sig_path: Path,
+    status: str,
+    detail: str,
+) -> VerifyReport:
+    return VerifyReport(
+        lockfile=str(lockfile_path),
+        written=False,
+        verdicts=(),
+        signature=SignatureReport(
+            enabled=True,
+            ok=False,
+            status=status,
+            sig_file=str(sig_path),
+            detail=detail,
+        ),
+    )
 
 
 def verify_bundle_fingerprints(
@@ -312,29 +514,134 @@ def verify_bundle_fingerprints(
     lockfile_path: Optional[Path],
     all_files: bool = False,
     update: bool = False,
+    sign: bool = False,
+    verify_signature: bool = False,
 ) -> VerifyReport:
     """Hash the bundles and compare them against ``lockfile_path``.
 
     Without a lockfile path this only reports digests. With one, a missing file or
     ``update=True`` writes the lockfile; otherwise the existing lockfile is compared
-    and drift is reported.
+    and drift, additions, or removals are reported. ``sign`` also writes a detached
+    HMAC-SHA256 signature when writing a lockfile. ``verify_signature`` validates
+    that signature before the lockfile is parsed or compared.
     """
-    fingerprints = compute_fingerprints(bundle_dirs, all_files=all_files)
+    if sign and verify_signature:
+        raise ValueError("sign and verify_signature are mutually exclusive")
+    if verify_signature and update:
+        raise ValueError("verify_signature cannot be combined with update")
+    if (sign or verify_signature) and lockfile_path is None:
+        raise ValueError(
+            "lockfile_path is required for signing or signature verification"
+        )
 
     if lockfile_path is None:
+        fingerprints = compute_fingerprints(bundle_dirs, all_files=all_files)
         return VerifyReport(
             lockfile=None,
             written=False,
             verdicts=compare_fingerprints(fingerprints, None),
         )
 
+    sig_path = signature_path_for(lockfile_path)
+
+    if verify_signature:
+        if not lockfile_path.is_file():
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MISSING_LOCKFILE,
+                f"Lockfile {lockfile_path} does not exist",
+            )
+        verified_key = _get_lockfile_signing_key()
+        if verified_key is None:
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MISSING_KEY,
+                f"{LOCKFILE_SIGNING_KEY_ENV} is not set",
+            )
+        if not sig_path.is_file():
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MISSING_SIGNATURE,
+                f"Signature file {sig_path} does not exist",
+            )
+        try:
+            signature_text = sig_path.read_bytes().decode("ascii")
+        except UnicodeDecodeError:
+            signature_text = ""
+        provided_hex = parse_lockfile_signature(signature_text)
+        if provided_hex is None:
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MALFORMED,
+                f"Signature file {sig_path} is not a valid "
+                f"{SIGNATURE_ALGORITHM} signature",
+            )
+        lockfile_bytes = lockfile_path.read_bytes()
+        expected_hex = _signature_hex(lockfile_bytes, verified_key)
+        if not hmac.compare_digest(expected_hex, provided_hex):
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MISMATCH,
+                f"Signature in {sig_path} does not match {lockfile_path}",
+            )
+        verified_lockfile = _validate_lockfile_payload(
+            json.loads(lockfile_bytes.decode("utf-8")), lockfile_path
+        )
+        fingerprints = compute_fingerprints(bundle_dirs, all_files=all_files)
+        return VerifyReport(
+            lockfile=str(lockfile_path),
+            written=False,
+            verdicts=compare_fingerprints(fingerprints, verified_lockfile),
+            signature=SignatureReport(
+                enabled=True,
+                ok=True,
+                status=STATUS_SIGNATURE_VALID,
+                sig_file=str(sig_path),
+            ),
+        )
+
+    if sign and lockfile_path.is_file() and not update:
+        raise ValueError(
+            "sign=True requires a lockfile write; pass update=True to replace "
+            "an existing lockfile"
+        )
+
+    signing_key: Optional[str] = None
+    if sign:
+        signing_key = _get_lockfile_signing_key()
+        if signing_key is None:
+            return _signature_failure(
+                lockfile_path,
+                sig_path,
+                STATUS_SIGNATURE_MISSING_KEY,
+                f"{LOCKFILE_SIGNING_KEY_ENV} is not set",
+            )
+
+    fingerprints = compute_fingerprints(bundle_dirs, all_files=all_files)
     existing = load_lockfile(lockfile_path)
     if existing is None or update:
-        write_lockfile(lockfile_path, fingerprints)
+        if sign and signing_key is not None:
+            write_signed_lockfile(lockfile_path, fingerprints, signing_key)
+            signature = SignatureReport(
+                enabled=True,
+                ok=True,
+                status=STATUS_SIGNATURE_SIGNED,
+                sig_file=str(sig_path),
+            )
+        else:
+            write_lockfile(lockfile_path, fingerprints)
+            _unlink_if_exists(sig_path)
+            signature = None
         return VerifyReport(
             lockfile=str(lockfile_path),
             written=True,
             verdicts=compare_fingerprints(fingerprints, None),
+            signature=signature,
         )
 
     return VerifyReport(
