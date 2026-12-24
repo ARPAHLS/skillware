@@ -4,7 +4,7 @@
 **Skill ID:** `monitoring/token_limiter`
 **Issuer:** [@rosspeili](https://github.com/rosspeili) ([@ARPAHLS](https://github.com/ARPAHLS))
 <!-- skill-doc-meta:begin -->
-- **Version**: `1.0.1` — 22 Dec 2026
+- **Version**: `1.0.1` — 23 Dec 2026
 - **Tier**: `core`
 - **Shape**: `middleware`
 - **Target**: `software`
@@ -125,12 +125,14 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 bundle = SkillLoader.load_skill("monitoring/token_limiter")
 skill = bundle["class"]()
 client = genai.Client()
 gemini_tool = SkillLoader.to_gemini_tool(bundle)
 response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
+    model=GEMINI_MODEL,
     contents=(
         "Check task scrape_amazon_listings_101: 125000 tokens used, limit 100000."
     ),
@@ -288,6 +290,7 @@ Commits that touched this skill bundle or its catalog page ([`monitoring/token_l
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
+| `TBD` | Bundle `gemini-4-neon` and `gemini-helium` prices and read `GEMINI_MODEL` in the usage example ([#530](https://github.com/ARPAHLS/skillware/issues/530)) | 23 Dec 2026 | `1.0.1` | [@abhishek-pandey7](https://github.com/abhishek-pandey7) |
 | [`05e3f04`](https://github.com/ARPAHLS/skillware/commit/05e3f04874cb8928afeea2844a8ad021667da3a0) | feat(catalog): backfill Manifest v2 taxonomy and establish tag governance policy (#440) | 19 Oct 2026 | `1.0.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`525ecd0`](https://github.com/ARPAHLS/skillware/commit/525ecd01967080bc9631a04395ade9b80c3403d4) | docs: migrate Gemini defaults to 3.5 Flash / Flash-Lite — `model_pricing.json` (#265) (#345) | 9 Sep 2026 | `1.0.0` | [@rosspeili](https://github.com/rosspeili) |
 | [`12fbd1a`](https://github.com/ARPAHLS/skillware/commit/12fbd1a11bdf66250008afc59df7048935eafc73) | docs: adopt Skill anatomy vocabulary on catalog page (#319) | 1 Sep 2026 | `1.0.0` | [@rosspeili](https://github.com/rosspeili) |
