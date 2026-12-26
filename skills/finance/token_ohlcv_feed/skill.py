@@ -23,8 +23,11 @@ from skillware.core.evm_config import resolve_chain
 _GECKO_HOST = "api.geckoterminal.com"
 _GECKO_BASE = f"https://{_GECKO_HOST}/api/v2"
 
+_CG_DEMO_HOST = "api.coingecko.com"
+_CG_PRO_HOST = "pro-api.coingecko.com"
+
 # Hosts this skill may contact. Every request is checked against this set.
-_ALLOWED_HOSTS = frozenset({_GECKO_HOST})
+_ALLOWED_HOSTS = frozenset({_GECKO_HOST, _CG_DEMO_HOST, _CG_PRO_HOST})
 
 # evm_config chain name -> GeckoTerminal network slug. Chains not listed here
 # fail closed; extend deliberately after verifying /api/v2/networks.
@@ -36,6 +39,25 @@ _GECKO_NETWORKS = {
     "polygon": "polygon_pos",
     "bsc": "bsc",
 }
+
+# evm_config chain name -> CoinGecko asset platform id (verified against
+# /api/v3/asset_platforms). Unlisted chains fail closed for this source.
+_COINGECKO_PLATFORMS = {
+    "ethereum": "ethereum",
+    "base": "base",
+    "arbitrum": "arbitrum-one",
+    "optimism": "optimistic-ethereum",
+    "polygon": "polygon-pos",
+    "bsc": "binance-smart-chain",
+}
+
+# CoinGecko /coins/{id}/ohlc returns 4h candles for days 3..30 (30m for 1-2
+# days, 4-day candles beyond 30). 4h is the only interval it serves reliably
+# without a paid plan, so every other interval is rejected, never approximated.
+_COINGECKO_INTERVALS = {"4h": 14400}
+_COINGECKO_CANDLES_PER_DAY = 6
+_COINGECKO_MIN_DAYS = 3
+_COINGECKO_MAX_DAYS = 30
 
 # interval -> (seconds, GeckoTerminal timeframe, GeckoTerminal aggregate)
 _INTERVALS = {
@@ -57,7 +79,7 @@ _MAX_TIMEOUT_S = 30.0
 _STALE_INTERVALS = 2
 
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
-_SOURCES = ("auto", "geckoterminal")
+_SOURCES = ("auto", "geckoterminal", "coingecko")
 
 
 class _FeedError(Exception):
@@ -111,34 +133,46 @@ def _iso_utc(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _to_epoch(value: Any) -> Optional[int]:
+def _to_epoch(value: Any, scale: int = 1) -> Optional[int]:
+    """Epoch seconds from a timestamp expressed in ``1/scale`` second units."""
     dec = _to_decimal(value)
-    if dec is None or dec <= 0 or dec != dec.to_integral_value():
+    if dec is None or dec <= 0:
         return None
-    return int(dec)
+    secs = dec / scale
+    if secs != secs.to_integral_value():
+        return None
+    return int(secs)
 
 
 def _normalize_candles(
-    rows: Any, interval_s: int, now: int
-) -> Tuple[List[Dict[str, str]], int, int, bool]:
+    rows: Any,
+    interval_s: int,
+    now: int,
+    *,
+    ts_scale: int = 1,
+    has_volume: bool = True,
+) -> Tuple[List[Dict[str, Optional[str]]], int, int, bool]:
     """Normalize raw ``[ts, o, h, l, c, v]`` rows.
 
     Returns ``(candles, dropped_rows, gaps_detected, stale)``. Candles are
     ascending by time and deduplicated (first occurrence wins). Rows with a
     bad timestamp, a non-numeric / non-finite / negative value, or the wrong
-    shape are dropped and counted, never repaired.
+    shape are dropped and counted, never repaired. ``ts_scale`` is the number of
+    timestamp units per second (1000 for millisecond timestamps). With
+    ``has_volume=False`` rows are ``[ts, o, h, l, c]`` and ``v`` is ``None``.
     """
     if not isinstance(rows, list):
         raise _FeedError("malformed_payload", "OHLCV rows must be a list.")
 
     dropped = 0
+    width = 6 if has_volume else 5
     by_ts: Dict[int, Tuple[Decimal, ...]] = {}
     for row in rows:
-        if not isinstance(row, (list, tuple)) or len(row) < 6:
+        if not isinstance(row, (list, tuple)) or len(row) < width:
             dropped += 1
             continue
-        ts = _to_epoch(row[0])
-        values = [_to_decimal(item) for item in row[1:6]]
+        ts = _to_epoch(row[0], ts_scale)
+        values = [_to_decimal(item) for item in row[1:width]]
         if ts is None or any(v is None or v < 0 for v in values):
             dropped += 1
             continue
@@ -147,14 +181,14 @@ def _normalize_candles(
         by_ts[ts] = tuple(values)  # type: ignore[arg-type]
 
     ordered = sorted(by_ts)
-    candles = [
+    candles: List[Dict[str, Optional[str]]] = [
         {
             "t": _iso_utc(ts),
             "o": _decimal_str(by_ts[ts][0]),
             "h": _decimal_str(by_ts[ts][1]),
             "l": _decimal_str(by_ts[ts][2]),
             "c": _decimal_str(by_ts[ts][3]),
-            "v": _decimal_str(by_ts[ts][4]),
+            "v": _decimal_str(by_ts[ts][4]) if has_volume else None,
         }
         for ts in ordered
     ]
@@ -236,7 +270,11 @@ class TokenOhlcvFeedSkill(BaseSkill):
                 return self._resolve_pool(payload)
             raise _FeedError("invalid_params", f"Unsupported action {action!r}.")
         except _FeedError as exc:
-            return _error(exc.code, exc.message, exc.source)
+            message = exc.message
+            key = self.credential("COINGECKO_API_KEY")
+            if key:
+                message = message.replace(key, "[redacted]")
+            return _error(exc.code, message, exc.source)
 
     # -------------------------------------------------------------- routing
 
@@ -257,22 +295,27 @@ class TokenOhlcvFeedSkill(BaseSkill):
         )
 
     @staticmethod
-    def _resolve_network(chain: Any) -> Tuple[str, str, int]:
-        """Return ``(chain, gecko_slug, chain_id)`` or fail closed."""
+    def _resolve_network(
+        chain: Any,
+        mapping: Optional[Dict[str, str]] = None,
+        source: str = "geckoterminal",
+    ) -> Tuple[str, str, int]:
+        """Return ``(chain, source_slug, chain_id)`` or fail closed."""
+        table = _GECKO_NETWORKS if mapping is None else mapping
         name = str(chain or "").strip().lower()
         if not name:
             raise _FeedError("invalid_params", "chain is required.")
         try:
             cfg = resolve_chain(name, require_enabled=False)
         except ValueError as exc:
-            raise _FeedError("unsupported_chain", str(exc), "geckoterminal") from exc
-        slug = _GECKO_NETWORKS.get(name)
+            raise _FeedError("unsupported_chain", str(exc), source) from exc
+        slug = table.get(name)
         if slug is None:
-            mapped = ", ".join(sorted(_GECKO_NETWORKS))
+            mapped = ", ".join(sorted(table))
             raise _FeedError(
                 "unsupported_chain",
-                f"Chain {name!r} has no GeckoTerminal mapping. Mapped chains: {mapped}.",
-                "geckoterminal",
+                f"Chain {name!r} has no {source} mapping. Mapped chains: {mapped}.",
+                source,
             )
         try:
             chain_id = int(cfg["chain_id"])
@@ -280,7 +323,7 @@ class TokenOhlcvFeedSkill(BaseSkill):
             raise _FeedError(
                 "unsupported_chain",
                 f"Chain {name!r} has no valid chain_id in EVM config.",
-                "geckoterminal",
+                source,
             ) from exc
         return name, slug, chain_id
 
@@ -289,18 +332,20 @@ class TokenOhlcvFeedSkill(BaseSkill):
     def _fetch(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         source = self._resolve_source(payload)
         interval = str(payload.get("interval") or _DEFAULT_INTERVAL).strip().lower()
-        if interval not in _INTERVALS:
+        supported = _COINGECKO_INTERVALS if source == "coingecko" else _INTERVALS
+        if interval not in supported:
             raise _FeedError(
                 "unsupported_interval",
-                f"Unsupported interval {interval!r}. Use one of: "
-                + ", ".join(_INTERVALS)
-                + ".",
+                f"Source {source} does not support interval {interval!r}. "
+                "Use one of: " + ", ".join(supported) + ".",
                 source,
             )
         limit = _bounded_int(
             payload.get("limit"), _DEFAULT_CANDLE_LIMIT, _MAX_CANDLE_LIMIT, "limit"
         )
         timeout = _timeout(payload.get("timeout_s"))
+        if source == "coingecko":
+            return self._fetch_coingecko(payload, interval, limit, timeout)
         return self._fetch_geckoterminal(payload, interval, limit, timeout)
 
     def _fetch_geckoterminal(
@@ -375,6 +420,95 @@ class TokenOhlcvFeedSkill(BaseSkill):
             out["token"] = token
         return out
 
+    # ------------------------------------------------------------- coingecko
+
+    def _coingecko_request(
+        self, path: str, params: Dict[str, Any], timeout: float
+    ) -> Any:
+        key = self.credential("COINGECKO_API_KEY")
+        headers: Dict[str, str] = {"accept": "application/json"}
+        host = _CG_DEMO_HOST
+        if key:
+            plan = (self.credential("COINGECKO_API_PLAN") or "demo").strip().lower()
+            if plan == "pro":
+                host = _CG_PRO_HOST
+                headers["x-cg-pro-api-key"] = key
+            elif plan == "demo":
+                headers["x-cg-demo-api-key"] = key
+            else:
+                raise _FeedError(
+                    "invalid_params",
+                    "COINGECKO_API_PLAN must be demo or pro.",
+                    "coingecko",
+                )
+        return self._get_json(
+            f"https://{host}/api/v3{path}", params, headers, timeout, "coingecko"
+        )
+
+    def _fetch_coingecko(
+        self, payload: Dict[str, Any], interval: str, limit: int, timeout: float
+    ) -> Dict[str, Any]:
+        if payload.get("pool_address") or not payload.get("token"):
+            raise _FeedError(
+                "invalid_params",
+                "coingecko fetch needs token (pool_address is not supported).",
+                "coingecko",
+            )
+        chain, platform, chain_id = self._resolve_network(
+            payload.get("chain"), _COINGECKO_PLATFORMS, "coingecko"
+        )
+        token = _parse_address(payload["token"], "token")
+
+        coin = self._coingecko_request(
+            f"/coins/{platform}/contract/{token}", {}, timeout
+        )
+        coin_id = coin.get("id") if isinstance(coin, dict) else None
+        if not isinstance(coin_id, str) or not re.match(r"^[a-z0-9._-]+$", coin_id):
+            raise _FeedError(
+                "malformed_payload", "Upstream returned no valid coin id.", "coingecko"
+            )
+        symbol = coin.get("symbol")
+
+        days = min(
+            _COINGECKO_MAX_DAYS,
+            max(_COINGECKO_MIN_DAYS, -(-limit // _COINGECKO_CANDLES_PER_DAY)),
+        )
+        rows = self._coingecko_request(
+            f"/coins/{coin_id}/ohlc", {"vs_currency": "usd", "days": days}, timeout
+        )
+        if isinstance(rows, list) and not rows:
+            raise _FeedError(
+                "not_found", "No candles returned for this token.", "coingecko"
+            )
+        candles, dropped, gaps, stale = _normalize_candles(
+            rows,
+            _COINGECKO_INTERVALS[interval],
+            int(self._clock()),
+            ts_scale=1000,
+            has_volume=False,
+        )
+        if not candles:
+            raise _FeedError(
+                "malformed_payload", "Upstream returned no valid candles.", "coingecko"
+            )
+        candles = candles[-limit:]
+        return {
+            "status": "ok",
+            "source": "coingecko",
+            "chain": chain,
+            "chain_id": chain_id,
+            "token": token,
+            "coin_id": coin_id,
+            "pair": f"{str(symbol).upper()}/USD" if symbol else None,
+            "interval": interval,
+            "candles_count": len(candles),
+            "complete": len(candles) >= limit and gaps == 0 and dropped == 0,
+            "stale": stale,
+            "gaps_detected": gaps,
+            "dropped_rows": dropped,
+            "candles": candles,
+        }
+
     # ---------------------------------------------------------- resolve_pool
 
     def _resolve_pool(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -385,6 +519,12 @@ class TokenOhlcvFeedSkill(BaseSkill):
                 "pool_address": None,
             }
         )
+        if source != "geckoterminal":
+            raise _FeedError(
+                "invalid_params",
+                "resolve_pool is only available on geckoterminal.",
+                source,
+            )
         if not payload.get("token"):
             raise _FeedError("invalid_params", "resolve_pool needs token.", source)
         chain, slug, chain_id = self._resolve_network(payload.get("chain"))

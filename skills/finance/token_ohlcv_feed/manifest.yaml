@@ -13,7 +13,7 @@ tags:
   - normalization
 description: |
   Normalized OHLCV candle feed for crypto tokens and DEX pools. Pulls candles
-  from the GeckoTerminal public API and returns one uniform schema: UTC
+  from the GeckoTerminal or CoinGecko public APIs and returns one uniform schema: UTC
   ISO-8601 timestamps, decimal-string prices, sorted and deduplicated, with
   completeness metadata (complete, stale, gaps_detected, candles_count).
   Acquisition and normalization only - no indicators, signals, or predictions.
@@ -39,10 +39,12 @@ parameters:
       type: string
       description: >
         Data source. auto (default) selects GeckoTerminal for on-chain input
-        (chain plus token or pool_address).
+        (chain plus token or pool_address). coingecko needs token, serves only
+        the 4h interval, and returns candles without volume (v is null).
       enum:
         - auto
         - geckoterminal
+        - coingecko
     chain:
       type: string
       description: "EVM chain slug known to evm config (e.g. base, ethereum, arbitrum)."
@@ -54,7 +56,7 @@ parameters:
       description: "Pool contract address (0x + 40 hex). Fetched directly; takes precedence over token."
     interval:
       type: string
-      description: "Candle size. Default 1h."
+      description: "Candle size. Default 1h. coingecko supports 4h only."
       enum:
         - 1m
         - 5m
@@ -83,7 +85,8 @@ outputs:
     type: string
     description: >
       Present on error: invalid_params, unsupported_chain, invalid_address,
-      rate_limited, timeout, upstream_error, malformed_payload, not_found.
+      unsupported_interval, rate_limited, timeout, upstream_error,
+      malformed_payload, not_found.
   source:
     type: string
     description: "Resolved data source."
@@ -117,9 +120,17 @@ outputs:
   dropped_rows:
     type: integer
     description: "Upstream rows discarded as invalid (NaN, inf, negative, malformed)."
+  token:
+    type: string
+    description: "Lowercase token address when the request used token."
+  coin_id:
+    type: string
+    description: "CoinGecko coin id (coingecko source only)."
   candles:
     type: array
-    description: "Ascending list of {t, o, h, l, c, v}; t is UTC ISO-8601, prices are decimal strings."
+    description: >
+      Ascending list of {t, o, h, l, c, v}; t is UTC ISO-8601, prices are
+      decimal strings. v is null for coingecko (no volume upstream).
   pools:
     type: array
     description: "resolve_pool result: pools ranked by liquidity_usd, descending."
@@ -134,6 +145,13 @@ constitution: |
   4. BOUNDED: timeout_s is capped at 30 seconds and limit at 1000 candles.
   5. SECRETS: Never echo API keys or full request URLs in errors.
   6. NOT FINANCIAL ADVICE: Candles are market data, not signals or predictions.
+env_vars:
+  COINGECKO_API_KEY:
+    description: "Optional CoinGecko API key; raises rate limits for source coingecko."
+    required: false
+  COINGECKO_API_PLAN:
+    description: "Plan for COINGECKO_API_KEY: demo (default) or pro."
+    required: false
 requirements:
   - "requests"
 presentation:

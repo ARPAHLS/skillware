@@ -92,7 +92,7 @@ def test_manifest_contract(manifest):
     assert manifest["issuer"]["github"] == "latentloop712"
     props = manifest["parameters"]["properties"]
     assert props["action"]["enum"] == ["fetch", "resolve_pool"]
-    assert props["source"]["enum"] == ["auto", "geckoterminal"]
+    assert props["source"]["enum"] == ["auto", "geckoterminal", "coingecko"]
     assert "constitution" in manifest
 
 
@@ -515,7 +515,347 @@ def test_source_auto_requires_onchain_input():
 def test_source_unsupported_value_rejected():
     skill, session = _make_skill()
     out = skill.execute(
-        {"action": "fetch", "chain": "base", "pool_address": POOL, "source": "binance"}
+        {"action": "fetch", "chain": "base", "pool_address": POOL, "source": "kraken"}
     )
     assert out["status"] == "error"
     session.get.assert_not_called()
+
+
+# --------------------------------------------------------------- coingecko
+
+CG_COIN = {"id": "degen-base", "symbol": "degen"}
+MS = 1000
+
+
+def _cg_rows(count, start=NOW - 5 * 4 * HOUR, step=4 * HOUR):
+    return [
+        [(start + i * step) * MS, 0.0005 + i * 1e-6, 0.0006, 0.0004, 0.00055]
+        for i in range(count)
+    ]
+
+
+def _cg_skill(*responses, config=None):
+    skill = TokenOhlcvFeedSkill(config=config, clock=lambda: NOW)
+    session = MagicMock()
+    session.get.side_effect = list(responses)
+    skill._session = session
+    return skill, session
+
+
+def test_coingecko_fetch_success_without_volume():
+    skill, session = _cg_skill(
+        FakeResponse(body=CG_COIN), FakeResponse(body=_cg_rows(6))
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "arbitrum",
+            "token": TOKEN,
+            "interval": "4h",
+            "limit": 6,
+        }
+    )
+    assert out["status"] == "ok"
+    assert out["source"] == "coingecko"
+    assert out["chain_id"] == 42161
+    assert out["coin_id"] == "degen-base"
+    assert out["pair"] == "DEGEN/USD"
+    assert out["candles_count"] == 6
+    assert out["complete"] is True
+    assert all(c["v"] is None for c in out["candles"])
+    assert out["candles"][0]["o"] == "0.0005"
+    assert "pool_address" not in out
+
+    contract, ohlc = session.get.call_args_list
+    assert f"/coins/arbitrum-one/contract/{TOKEN.lower()}" in contract.args[0]
+    assert ohlc.args[0].endswith("/coins/degen-base/ohlc")
+    assert ohlc.kwargs["params"] == {"vs_currency": "usd", "days": 3}
+    assert ohlc.kwargs["allow_redirects"] is False
+    assert ohlc.args[0].startswith("https://api.coingecko.com/")
+
+
+@pytest.mark.parametrize("interval", ["1m", "5m", "15m", "1h", "1d"])
+def test_coingecko_rejects_unsupported_intervals(interval):
+    skill, session = _cg_skill()
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": interval,
+        }
+    )
+    assert out["status"] == "error"
+    assert out["error_code"] == "unsupported_interval"
+    assert out["source"] == "coingecko"
+    session.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "limit,days", [(1, 3), (18, 3), (19, 4), (60, 10), (180, 30), (1000, 30)]
+)
+def test_coingecko_days_selection_keeps_4h_granularity(limit, days):
+    skill, session = _cg_skill(
+        FakeResponse(body=CG_COIN), FakeResponse(body=_cg_rows(6))
+    )
+    skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+            "limit": limit,
+        }
+    )
+    assert session.get.call_args_list[1].kwargs["params"]["days"] == days
+
+
+def test_coingecko_requires_token_not_pool():
+    skill, session = _cg_skill()
+    for extra in ({"pool_address": POOL}, {}):
+        out = skill.execute(
+            {
+                "action": "fetch",
+                "source": "coingecko",
+                "chain": "base",
+                "interval": "4h",
+                **extra,
+            }
+        )
+        assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_coingecko_unmapped_chain_fails_closed():
+    skill, session = _cg_skill()
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "sepolia",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out["error_code"] == "unsupported_chain"
+    session.get.assert_not_called()
+
+
+def test_coingecko_demo_key_header_and_host():
+    skill, session = _cg_skill(
+        FakeResponse(body=CG_COIN),
+        FakeResponse(body=_cg_rows(2)),
+        config={"COINGECKO_API_KEY": "demo-secret"},
+    )
+    skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    for call in session.get.call_args_list:
+        assert call.args[0].startswith("https://api.coingecko.com/")
+        assert call.kwargs["headers"]["x-cg-demo-api-key"] == "demo-secret"
+        assert "demo-secret" not in call.args[0]
+        assert "demo-secret" not in json.dumps(call.kwargs["params"])
+
+
+def test_coingecko_pro_plan_uses_pro_host_and_header():
+    skill, session = _cg_skill(
+        FakeResponse(body=CG_COIN),
+        FakeResponse(body=_cg_rows(2)),
+        config={"COINGECKO_API_KEY": "pro-secret", "COINGECKO_API_PLAN": "pro"},
+    )
+    skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    for call in session.get.call_args_list:
+        assert call.args[0].startswith("https://pro-api.coingecko.com/")
+        assert call.kwargs["headers"]["x-cg-pro-api-key"] == "pro-secret"
+
+
+def test_coingecko_invalid_plan_fails_closed():
+    skill, session = _cg_skill(
+        config={"COINGECKO_API_KEY": "k", "COINGECKO_API_PLAN": "enterprise"}
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_coingecko_no_key_sends_no_auth_header():
+    skill, session = _cg_skill(
+        FakeResponse(body=CG_COIN), FakeResponse(body=_cg_rows(2))
+    )
+    skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    headers = session.get.call_args.kwargs["headers"]
+    assert not any(k.lower().startswith("x-cg") for k in headers)
+
+
+def test_coingecko_rate_limited_error_shape_and_no_key_leak():
+    skill, _ = _cg_skill(
+        FakeResponse(status_code=429, body={}),
+        config={"COINGECKO_API_KEY": "leak-me-not"},
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out == {
+        "status": "error",
+        "error_code": "rate_limited",
+        "error": "Upstream API returned HTTP 429; retry after backoff.",
+        "source": "coingecko",
+    }
+
+
+def test_coingecko_key_redacted_from_upstream_exception():
+    skill, _ = _cg_skill(
+        requests.ConnectionError("https://x/?x-cg-demo-api-key=leak-me-not"),
+        config={"COINGECKO_API_KEY": "leak-me-not"},
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out["error_code"] == "upstream_error"
+    assert "leak-me-not" not in json.dumps(out)
+
+
+def test_coingecko_key_redaction_applies_to_any_message():
+    from skills.finance.token_ohlcv_feed.skill import _FeedError
+
+    skill = TokenOhlcvFeedSkill(config={"COINGECKO_API_KEY": "sekrit"})
+    skill._fetch = MagicMock(side_effect=_FeedError("upstream_error", "bad sekrit"))
+    out = skill.execute({"action": "fetch", "chain": "base", "pool_address": POOL})
+    assert "sekrit" not in out["error"]
+    assert "[redacted]" in out["error"]
+
+
+def test_coingecko_ms_timestamps_to_utc_iso():
+    skill, _ = _cg_skill(
+        FakeResponse(body=CG_COIN),
+        FakeResponse(body=[[1798207200000, 1, 2, 0.5, 1.5]]),
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+            "limit": 1,
+        }
+    )
+    assert out["candles"][0]["t"] == "2026-12-25T14:00:00Z"
+
+
+def test_coingecko_malformed_and_empty_payloads_fail_closed():
+    for second, code in (
+        (FakeResponse(body=[]), "not_found"),
+        (FakeResponse(body={"status": {"error_code": 400}}), "malformed_payload"),
+        (FakeResponse(body=[[1, 2]]), "malformed_payload"),
+    ):
+        skill, _ = _cg_skill(FakeResponse(body=CG_COIN), second)
+        out = skill.execute(
+            {
+                "action": "fetch",
+                "source": "coingecko",
+                "chain": "base",
+                "token": TOKEN,
+                "interval": "4h",
+            }
+        )
+        assert out["error_code"] == code, second.text
+
+
+def test_coingecko_bad_coin_id_fails_closed():
+    for coin in ({}, {"id": "../admin"}, {"id": 5}):
+        skill, session = _cg_skill(FakeResponse(body=coin))
+        out = skill.execute(
+            {
+                "action": "fetch",
+                "source": "coingecko",
+                "chain": "base",
+                "token": TOKEN,
+                "interval": "4h",
+            }
+        )
+        assert out["error_code"] == "malformed_payload"
+        assert session.get.call_count == 1
+
+
+def test_coingecko_unknown_token_404_is_not_found():
+    skill, _ = _cg_skill(FakeResponse(status_code=404, body={}))
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out["error_code"] == "not_found"
+
+
+def test_resolve_pool_rejects_coingecko_source():
+    skill, session = _cg_skill()
+    out = skill.execute(
+        {
+            "action": "resolve_pool",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+        }
+    )
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_allowlist_covers_exactly_the_documented_hosts():
+    from skills.finance.token_ohlcv_feed.skill import _ALLOWED_HOSTS
+
+    assert _ALLOWED_HOSTS == {
+        "api.geckoterminal.com",
+        "api.coingecko.com",
+        "pro-api.coingecko.com",
+    }
