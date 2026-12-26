@@ -412,6 +412,7 @@ _SPLASH_LOGO_LINES = (
 
 _EXAMPLES_README_REL = Path("examples") / "README.md"
 _PARENT_WALK_LIMIT = 6
+_EXAMPLES_SECTION_HEADING = "## Runnable Scripts"
 _SKILL_ID_PATTERN = re.compile(r"`([\w-]+/[\w-]+)`")
 _EXAMPLES_GITHUB_BLOB_BASE = "https://github.com/ARPAHLS/skillware/blob/main/examples"
 _EXAMPLES_README_GITHUB_URL = (
@@ -453,15 +454,18 @@ def _example_github_cell(script: str) -> Text:
 
 
 def _examples_readme_path() -> Optional[Path]:
-    """Resolve a local examples/README.md from checkout or cwd walk."""
+    """Resolve a local examples/README.md from cwd walk or source checkout."""
     candidates: List[Path] = []
-
-    package_root = Path(__file__).resolve().parent.parent
-    candidates.append(package_root.parent / _EXAMPLES_README_REL)
 
     cwd = Path.cwd()
     for directory in [cwd, *list(cwd.parents)[:_PARENT_WALK_LIMIT]]:
         candidates.append(directory / _EXAMPLES_README_REL)
+
+    # Editable install: the package sits inside the checkout. The pyproject.toml
+    # test keeps a stray site-packages/examples/ from being picked up.
+    package_root = Path(__file__).resolve().parent.parent
+    if (package_root / "pyproject.toml").is_file():
+        candidates.append(package_root / _EXAMPLES_README_REL)
 
     seen = set()
     for path in candidates:
@@ -469,10 +473,28 @@ def _examples_readme_path() -> Optional[Path]:
         if resolved in seen:
             continue
         seen.add(resolved)
-        if resolved.is_file():
+        if not resolved.is_file():
+            continue
+        # Other projects also have examples/README.md; only accept our index.
+        try:
+            text = resolved.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if _EXAMPLES_SECTION_HEADING in text:
             return resolved
 
     return None
+
+
+def _read_bundled_examples_readme() -> Optional[str]:
+    """Read the examples index copy shipped inside the installed package."""
+    from importlib import resources
+
+    try:
+        bundled = resources.files("skillware") / "data" / "examples_README.md"
+        return bundled.read_text(encoding="utf-8")
+    except OSError:
+        return None
 
 
 def _fetch_examples_readme_from_github() -> Optional[str]:
@@ -489,7 +511,7 @@ def _fetch_examples_readme_from_github() -> Optional[str]:
 
 def _parse_examples_index_text(text: str) -> List[Dict[str, Any]]:
     """Parse the Runnable Scripts table from examples/README.md content."""
-    section_start = text.find("## Runnable Scripts")
+    section_start = text.find(_EXAMPLES_SECTION_HEADING)
     if section_start == -1:
         return []
 
@@ -547,7 +569,9 @@ def _load_examples_index() -> (
             readme_path,
         )
 
-    text = _fetch_examples_readme_from_github()
+    text = _read_bundled_examples_readme()
+    if text is None:
+        text = _fetch_examples_readme_from_github()
     if text is not None:
         return _parse_examples_index_text(text), _EXAMPLES_README_GITHUB_URL
 

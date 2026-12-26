@@ -120,7 +120,7 @@ Available commands:
 | :--- | :--- | :--- |
 | `1` / [`find`](#skillware-find) | Search and rank skills by intent, action, or keywords | Available |
 | `2` / [`list`](#skillware-list) | List all locally installed skills | Available |
-| `3` / [`examples`](#skillware-examples) | Browse runnable example scripts (index from `examples/README.md`, or from GitHub when no local copy exists) | Available |
+| `3` / [`examples`](#skillware-examples) | Browse runnable example scripts (index from a local `examples/README.md`, or the copy bundled with the package) | Available |
 | `4` / [`config`](#interactive-config-submenu) | Configure paths, theme, EVM, mail, shared contacts, and PDF templates; show or open configuration | Available |
 | `5` / [`test`](#skillware-test) | Run bundle tests (`test_skill.py`) for one or all skills | Available |
 | `6` / [`doctor`](#skillware-doctor) | Check manifest deps and skill.py import readiness | Available |
@@ -316,7 +316,13 @@ print(info["actions"])
 
 ### skillware examples
 
-List runnable scripts indexed in `examples/README.md` (source of truth — the CLI does not scan `examples/*.py` directly). When no local `examples/README.md` is found (typical for `pip install`), the CLI loads the index from GitHub `main`.
+List runnable scripts indexed in `examples/README.md` (source of truth — the CLI does not scan `examples/*.py` directly). The index is resolved in this order:
+
+1. A local `examples/README.md` (current directory or a parent, or the source checkout of an editable install).
+2. The copy bundled in the installed package, so `pip install skillware` works offline. It matches the installed release.
+3. GitHub `main`, only when neither copy is available.
+
+`skillware list --examples` uses the same order. Example scripts themselves are not packaged; get them from GitHub.
 
     skillware examples
     skillware examples compliance/tos_evaluator

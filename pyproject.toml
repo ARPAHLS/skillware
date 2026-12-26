@@ -268,6 +268,8 @@ include = ["skillware*", "skills*"]
 
 # Non-Python skill assets (yaml, md, json, data/) ship via MANIFEST.in (graft skills)
 # and this wildcard. No per-skill entries needed when adding registry skills.
+# data/examples_README.md is the packaged copy of examples/README.md, so
+# `skillware examples` works offline after `pip install`.
 [tool.setuptools.package-data]
 skillware = ["branding/*", "data/*"]
 skills = ["**/*"]

@@ -3,6 +3,7 @@ from skillware.cli import (
     _resolve_pytest_targets,
     _parse_examples_index,
     _load_examples_index,
+    _examples_readme_path,
     _example_counts_by_skill,
     _example_github_url,
     _parse_nav,
@@ -24,6 +25,8 @@ from skillware.cli import (
 )
 
 import importlib.util
+
+from pathlib import Path
 
 import pytest
 
@@ -792,6 +795,7 @@ def test_load_examples_index_prefers_local_readme(examples_readme):
 
 def test_load_examples_index_github_fallback(monkeypatch):
     monkeypatch.setattr("skillware.cli._examples_readme_path", lambda: None)
+    monkeypatch.setattr("skillware.cli._read_bundled_examples_readme", lambda: None)
 
     class FakeResponse:
         text = SAMPLE_EXAMPLES_README
@@ -813,6 +817,7 @@ def test_load_examples_index_github_fallback(monkeypatch):
 
 def test_load_examples_index_github_failure(monkeypatch):
     monkeypatch.setattr("skillware.cli._examples_readme_path", lambda: None)
+    monkeypatch.setattr("skillware.cli._read_bundled_examples_readme", lambda: None)
 
     def raise_error(url, timeout):
         raise OSError("offline")
@@ -822,6 +827,82 @@ def test_load_examples_index_github_failure(monkeypatch):
     rows, source = _load_examples_index()
     assert rows == []
     assert source is None
+
+
+def _go_offline(monkeypatch):
+    def refuse(url, timeout):
+        raise AssertionError("network must not be used")
+
+    monkeypatch.setattr("skillware.cli.requests.get", refuse)
+
+
+def _fake_cli_location(monkeypatch, root):
+    monkeypatch.setattr("skillware.cli.__file__", str(root / "skillware" / "cli.py"))
+
+
+def _write_index(root, text=SAMPLE_EXAMPLES_README):
+    readme = root / "examples" / "README.md"
+    readme.parent.mkdir(parents=True)
+    readme.write_text(text, encoding="utf-8")
+    return readme
+
+
+def test_load_examples_index_uses_bundled_copy_offline(monkeypatch):
+    monkeypatch.setattr("skillware.cli._examples_readme_path", lambda: None)
+    _go_offline(monkeypatch)
+
+    rows, source = _load_examples_index()
+    assert any("compliance/tos_evaluator" in row["skill_ids"] for row in rows)
+    assert source == (
+        "https://github.com/ARPAHLS/skillware/blob/main/examples/README.md"
+    )
+
+
+def test_cmd_examples_works_offline_without_checkout(monkeypatch):
+    import io
+    from rich.console import Console
+
+    monkeypatch.setattr("skillware.cli._examples_readme_path", lambda: None)
+    _go_offline(monkeypatch)
+
+    buf = io.StringIO()
+    rc = cmd_examples(
+        skill_id="compliance/tos_evaluator",
+        console=Console(file=buf, force_terminal=False, width=220),
+    )
+    assert rc == 0
+    assert "gemini_tos_evaluator.py" in buf.getvalue()
+
+
+def test_examples_readme_path_finds_checkout_from_outside_it(tmp_path, monkeypatch):
+    readme = _write_index(tmp_path / "repo")
+    (tmp_path / "repo" / "pyproject.toml").write_text("", encoding="utf-8")
+    _fake_cli_location(monkeypatch, tmp_path / "repo")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    assert _examples_readme_path() == readme.resolve()
+
+
+def test_examples_readme_path_ignores_unrelated_readmes(tmp_path, monkeypatch):
+    _write_index(tmp_path / "site-packages")
+    _write_index(tmp_path / "project", "# My own examples\n")
+    _fake_cli_location(monkeypatch, tmp_path / "site-packages")
+    monkeypatch.chdir(tmp_path / "project")
+
+    assert _examples_readme_path() is None
+
+
+def test_bundled_examples_index_matches_source():
+    root = Path(__file__).resolve().parent.parent
+    source = root / "examples" / "README.md"
+    bundled = root / "skillware" / "data" / "examples_README.md"
+
+    assert bundled.read_text(encoding="utf-8") == source.read_text(encoding="utf-8"), (
+        "Refresh the packaged copy: "
+        "cp examples/README.md skillware/data/examples_README.md"
+    )
 
 
 def test_main_examples_subcommand_exits_with_cmd_examples_code(monkeypatch):
