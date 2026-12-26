@@ -92,7 +92,14 @@ def test_manifest_contract(manifest):
     assert manifest["issuer"]["github"] == "latentloop712"
     props = manifest["parameters"]["properties"]
     assert props["action"]["enum"] == ["fetch", "resolve_pool"]
-    assert props["source"]["enum"] == ["auto", "geckoterminal", "coingecko"]
+    assert props["source"]["enum"] == [
+        "auto",
+        "geckoterminal",
+        "coingecko",
+        "binance",
+    ]
+    assert "pair" in props
+    assert manifest["parameters"]["required"] == ["action"]
     assert "constitution" in manifest
 
 
@@ -858,4 +865,158 @@ def test_allowlist_covers_exactly_the_documented_hosts():
         "api.geckoterminal.com",
         "api.coingecko.com",
         "pro-api.coingecko.com",
+        "api.binance.com",
     }
+
+
+# ----------------------------------------------------------------- binance
+
+
+def _bn_rows(count, start_s=NOW - 5 * HOUR, step=HOUR):
+    return [
+        [
+            (start_s + i * step) * MS,
+            "49282.85000000",
+            "49363.63000000",
+            "49192.29000000",
+            "49260.01000000",
+            "344.50825000",
+            (start_s + (i + 1) * step) * MS - 1,
+            "16970570.84728660",
+            54440,
+            "207.71022000",
+            "10230902.64560830",
+            "0",
+        ]
+        for i in range(count)
+    ]
+
+
+def test_binance_fetch_success_and_request_shape():
+    skill, session = _make_skill(FakeResponse(body=_bn_rows(6)))
+    out = skill.execute(
+        {"action": "fetch", "pair": "btc/usdt", "interval": "1h", "limit": 6}
+    )
+    assert out["status"] == "ok"
+    assert out["source"] == "binance"
+    assert out["pair"] == "BTC/USDT"
+    assert out["symbol"] == "BTCUSDT"
+    assert out["candles_count"] == 6
+    assert out["complete"] is True
+    assert "chain" not in out and "pool_address" not in out
+    assert out["candles"][0]["o"] == "49282.85"
+    assert out["candles"][0]["v"] == "344.50825"
+    assert set(out["candles"][0]) == {"t", "o", "h", "l", "c", "v"}
+
+    args, kwargs = session.get.call_args
+    assert args[0] == "https://api.binance.com/api/v3/klines"
+    assert kwargs["params"] == {"symbol": "BTCUSDT", "interval": "1h", "limit": 6}
+    assert kwargs["allow_redirects"] is False
+    assert kwargs["timeout"] == 10.0
+
+
+@pytest.mark.parametrize("interval", ["1m", "5m", "15m", "1h", "4h", "1d"])
+def test_binance_supports_all_intervals(interval):
+    skill, session = _make_skill(FakeResponse(body=_bn_rows(2)))
+    out = skill.execute({"action": "fetch", "pair": "ETH/USDC", "interval": interval})
+    assert out["status"] == "ok"
+    assert session.get.call_args.kwargs["params"]["interval"] == interval
+
+
+def test_auto_routes_pair_to_binance_and_onchain_to_gecko():
+    skill, session = _make_skill(FakeResponse(body=_bn_rows(2)))
+    out = skill.execute({"action": "fetch", "pair": "BTC/USDT", "source": "auto"})
+    assert out["source"] == "binance"
+    assert session.get.call_args.args[0].startswith("https://api.binance.com/")
+
+    skill, session = _make_skill(FakeResponse(body=_ohlcv_body(_rows(2))))
+    out = skill.execute(
+        {"action": "fetch", "chain": "base", "pool_address": POOL, "source": "auto"}
+    )
+    assert out["source"] == "geckoterminal"
+
+
+def test_auto_rejects_pair_mixed_with_onchain_input():
+    skill, session = _make_skill()
+    out = skill.execute(
+        {"action": "fetch", "pair": "BTC/USDT", "chain": "base", "token": TOKEN}
+    )
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_explicit_binance_rejects_onchain_params():
+    skill, session = _make_skill()
+    out = skill.execute(
+        {"action": "fetch", "source": "binance", "pair": "BTC/USDT", "chain": "base"}
+    )
+    assert out["error_code"] == "invalid_params"
+    assert out["source"] == "binance"
+    session.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "pair", ["BTCUSDT", "BTC-USDT", "BTC/", "/USDT", "BTC/USDT/EUR", "A/B", "BTC/US DT"]
+)
+def test_binance_invalid_pair_fails_closed(pair):
+    skill, session = _make_skill()
+    out = skill.execute({"action": "fetch", "source": "binance", "pair": pair})
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_binance_missing_pair_fails_closed():
+    skill, session = _make_skill()
+    out = skill.execute({"action": "fetch", "source": "binance"})
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()
+
+
+def test_binance_unknown_symbol_is_not_found():
+    skill, _ = _make_skill(
+        FakeResponse(status_code=400, text='{"code":-1121,"msg":"Invalid symbol."}')
+    )
+    out = skill.execute({"action": "fetch", "pair": "NOPE/USDT"})
+    assert out["error_code"] == "not_found"
+    assert out["source"] == "binance"
+
+
+@pytest.mark.parametrize(
+    "status,code",
+    [(429, "rate_limited"), (418, "upstream_error"), (451, "upstream_error")],
+)
+def test_binance_http_errors_fail_closed(status, code):
+    skill, _ = _make_skill(FakeResponse(status_code=status, body={}))
+    out = skill.execute({"action": "fetch", "pair": "BTC/USDT"})
+    assert out["error_code"] == code
+    assert out["source"] == "binance"
+
+
+def test_binance_drops_invalid_rows_and_flags_incomplete():
+    rows = _bn_rows(4)
+    rows[1][4] = "NaN"
+    rows[2][2] = "-5"
+    skill, _ = _make_skill(FakeResponse(body=rows))
+    out = skill.execute({"action": "fetch", "pair": "BTC/USDT", "limit": 4})
+    assert out["candles_count"] == 2
+    assert out["dropped_rows"] == 2
+    assert out["complete"] is False
+
+
+def test_binance_malformed_and_empty_payloads_fail_closed():
+    for body, code in (
+        ([], "not_found"),
+        ({"code": -1100}, "malformed_payload"),
+        ([[1, 2, 3]], "malformed_payload"),
+        ([None, "x"], "malformed_payload"),
+    ):
+        skill, _ = _make_skill(FakeResponse(body=body))
+        out = skill.execute({"action": "fetch", "pair": "BTC/USDT"})
+        assert out["error_code"] == code, body
+
+
+def test_gecko_still_requires_chain():
+    skill, session = _make_skill()
+    out = skill.execute({"action": "fetch", "source": "geckoterminal", "token": TOKEN})
+    assert out["error_code"] == "invalid_params"
+    session.get.assert_not_called()

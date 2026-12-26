@@ -26,8 +26,10 @@ _GECKO_BASE = f"https://{_GECKO_HOST}/api/v2"
 _CG_DEMO_HOST = "api.coingecko.com"
 _CG_PRO_HOST = "pro-api.coingecko.com"
 
+_BINANCE_HOST = "api.binance.com"
+
 # Hosts this skill may contact. Every request is checked against this set.
-_ALLOWED_HOSTS = frozenset({_GECKO_HOST, _CG_DEMO_HOST, _CG_PRO_HOST})
+_ALLOWED_HOSTS = frozenset({_GECKO_HOST, _CG_DEMO_HOST, _CG_PRO_HOST, _BINANCE_HOST})
 
 # evm_config chain name -> GeckoTerminal network slug. Chains not listed here
 # fail closed; extend deliberately after verifying /api/v2/networks.
@@ -79,7 +81,8 @@ _MAX_TIMEOUT_S = 30.0
 _STALE_INTERVALS = 2
 
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
-_SOURCES = ("auto", "geckoterminal", "coingecko")
+_PAIR_RE = re.compile(r"^([A-Za-z0-9]{2,12})/([A-Za-z0-9]{2,12})$")
+_SOURCES = ("auto", "geckoterminal", "coingecko", "binance")
 
 
 class _FeedError(Exception):
@@ -285,13 +288,24 @@ class TokenOhlcvFeedSkill(BaseSkill):
             raise _FeedError("invalid_params", f"Unsupported source {source!r}.")
         if source != "auto":
             return source
+        pair = payload.get("pair")
+        onchain = bool(
+            payload.get("chain") or payload.get("token") or payload.get("pool_address")
+        )
+        if pair and onchain:
+            raise _FeedError(
+                "invalid_params",
+                "Give either pair (CEX) or chain plus token / pool_address, not both.",
+            )
+        if pair:
+            return "binance"
         if payload.get("chain") and (
             payload.get("token") or payload.get("pool_address")
         ):
             return "geckoterminal"
         raise _FeedError(
             "invalid_params",
-            "source auto needs chain plus token or pool_address.",
+            "source auto needs pair, or chain plus token or pool_address.",
         )
 
     @staticmethod
@@ -346,6 +360,8 @@ class TokenOhlcvFeedSkill(BaseSkill):
         timeout = _timeout(payload.get("timeout_s"))
         if source == "coingecko":
             return self._fetch_coingecko(payload, interval, limit, timeout)
+        if source == "binance":
+            return self._fetch_binance(payload, interval, limit, timeout)
         return self._fetch_geckoterminal(payload, interval, limit, timeout)
 
     def _fetch_geckoterminal(
@@ -419,6 +435,63 @@ class TokenOhlcvFeedSkill(BaseSkill):
         if token is not None:
             out["token"] = token
         return out
+
+    # --------------------------------------------------------------- binance
+
+    def _fetch_binance(
+        self, payload: Dict[str, Any], interval: str, limit: int, timeout: float
+    ) -> Dict[str, Any]:
+        if payload.get("chain") or payload.get("token") or payload.get("pool_address"):
+            raise _FeedError(
+                "invalid_params",
+                "binance takes pair only (chain, token, pool_address are not used).",
+                "binance",
+            )
+        match = _PAIR_RE.match(str(payload.get("pair") or "").strip())
+        if not match:
+            raise _FeedError(
+                "invalid_params",
+                "binance needs pair like BTC/USDT (BASE/QUOTE, letters and digits).",
+                "binance",
+            )
+        base, quote = match.group(1).upper(), match.group(2).upper()
+        seconds = _INTERVALS[interval][0]
+        rows = self._get_json(
+            f"https://{_BINANCE_HOST}/api/v3/klines",
+            {"symbol": f"{base}{quote}", "interval": interval, "limit": limit},
+            None,
+            timeout,
+            "binance",
+        )
+        if isinstance(rows, list) and not rows:
+            raise _FeedError(
+                "not_found", "No candles returned for this pair.", "binance"
+            )
+        # Binance rows: [open_ms, o, h, l, c, base_volume, close_ms, ...]; the
+        # newest row is the candle still forming.
+        if isinstance(rows, list):
+            rows = [row[:6] if isinstance(row, list) else row for row in rows]
+        candles, dropped, gaps, stale = _normalize_candles(
+            rows, seconds, int(self._clock()), ts_scale=1000
+        )
+        if not candles:
+            raise _FeedError(
+                "malformed_payload", "Upstream returned no valid candles.", "binance"
+            )
+        candles = candles[-limit:]
+        return {
+            "status": "ok",
+            "source": "binance",
+            "pair": f"{base}/{quote}",
+            "symbol": f"{base}{quote}",
+            "interval": interval,
+            "candles_count": len(candles),
+            "complete": len(candles) >= limit and gaps == 0 and dropped == 0,
+            "stale": stale,
+            "gaps_detected": gaps,
+            "dropped_rows": dropped,
+            "candles": candles,
+        }
 
     # ------------------------------------------------------------- coingecko
 
@@ -658,6 +731,8 @@ class TokenOhlcvFeedSkill(BaseSkill):
             )
         if status == 404:
             raise _FeedError("not_found", "Upstream returned HTTP 404.", source)
+        if status == 400 and source == "binance" and '"code":-1121' in resp.text:
+            raise _FeedError("not_found", "Unknown trading pair.", source)
         if 300 <= status < 400:
             raise _FeedError(
                 "upstream_error",

@@ -13,7 +13,7 @@ tags:
   - normalization
 description: |
   Normalized OHLCV candle feed for crypto tokens and DEX pools. Pulls candles
-  from the GeckoTerminal or CoinGecko public APIs and returns one uniform schema: UTC
+  from the GeckoTerminal, CoinGecko or Binance public APIs and returns one uniform schema: UTC
   ISO-8601 timestamps, decimal-string prices, sorted and deduplicated, with
   completeness metadata (complete, stale, gaps_detected, candles_count).
   Acquisition and normalization only - no indicators, signals, or predictions.
@@ -39,15 +39,22 @@ parameters:
       type: string
       description: >
         Data source. auto (default) selects GeckoTerminal for on-chain input
-        (chain plus token or pool_address). coingecko needs token, serves only
-        the 4h interval, and returns candles without volume (v is null).
+        (chain plus token or pool_address) and Binance for CEX pairs (pair).
+        coingecko needs token, serves only the 4h interval, and returns
+        candles without volume (v is null).
       enum:
         - auto
         - geckoterminal
         - coingecko
+        - binance
     chain:
       type: string
-      description: "EVM chain slug known to evm config (e.g. base, ethereum, arbitrum)."
+      description: >
+        EVM chain slug known to evm config (e.g. base, ethereum, arbitrum).
+        Required for on-chain sources; not used with binance.
+    pair:
+      type: string
+      description: "CEX spot pair as BASE/QUOTE (e.g. BTC/USDT). Served by binance."
     token:
       type: string
       description: "Token contract address (0x + 40 hex). Resolved to its top-liquidity pool."
@@ -76,7 +83,6 @@ parameters:
       description: "Per-request HTTP timeout in seconds. Default 10. Capped at 30."
   required:
     - action
-    - chain
 outputs:
   status:
     type: string
@@ -90,6 +96,9 @@ outputs:
   source:
     type: string
     description: "Resolved data source."
+  symbol:
+    type: string
+    description: "Exchange symbol (binance), e.g. BTCUSDT."
   chain:
     type: string
     description: "Chain slug as requested."
@@ -101,7 +110,7 @@ outputs:
     description: "Lowercase pool address the candles come from."
   pair:
     type: string
-    description: "Pool pair label, e.g. DEGEN/WETH."
+    description: "Pair label, e.g. DEGEN/WETH or BTC/USDT."
   interval:
     type: string
     description: "Candle size actually returned."
@@ -130,7 +139,8 @@ outputs:
     type: array
     description: >
       Ascending list of {t, o, h, l, c, v}; t is UTC ISO-8601, prices are
-      decimal strings. v is null for coingecko (no volume upstream).
+      decimal strings. v is null for coingecko (no volume upstream). For
+      binance the newest candle may still be forming.
   pools:
     type: array
     description: "resolve_pool result: pools ranked by liquidity_usd, descending."
