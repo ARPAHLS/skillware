@@ -91,8 +91,8 @@ outputs:
     type: string
     description: >
       Present on error: invalid_params, unsupported_chain, invalid_address,
-      unsupported_interval, rate_limited, timeout, upstream_error,
-      malformed_payload, not_found.
+      unsupported_interval, rate_limited, unexpected_redirect, timeout,
+      upstream_error, malformed_payload, not_found.
   source:
     type: string
     description: "Resolved data source."
@@ -141,6 +141,24 @@ outputs:
       Ascending list of {t, o, h, l, c, v}; t is UTC ISO-8601, prices are
       decimal strings. v is null for coingecko (no volume upstream). For
       binance the newest candle may still be forming.
+    items:
+      type: object
+      properties:
+        t:
+          type: string
+        o:
+          type: string
+        h:
+          type: string
+        l:
+          type: string
+        c:
+          type: string
+        v:
+          type:
+            - string
+            - "null"
+          description: "Decimal-string volume; null when the source has none (coingecko)."
   pools:
     type: array
     description: "resolve_pool result: pools ranked by liquidity_usd, descending."

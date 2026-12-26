@@ -735,7 +735,7 @@ class TokenOhlcvFeedSkill(BaseSkill):
             raise _FeedError("not_found", "Unknown trading pair.", source)
         if 300 <= status < 400:
             raise _FeedError(
-                "upstream_error",
+                "unexpected_redirect",
                 f"Upstream returned HTTP {status} redirect; refusing to follow.",
                 source,
             )

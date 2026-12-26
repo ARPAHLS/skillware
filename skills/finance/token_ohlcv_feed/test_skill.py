@@ -404,7 +404,6 @@ def test_unsupported_interval_enum_rejected():
         (500, "upstream_error"),
         (503, "upstream_error"),
         (404, "not_found"),
-        (302, "upstream_error"),
     ],
 )
 def test_http_status_fails_closed(status, code):
@@ -1020,3 +1019,126 @@ def test_gecko_still_requires_chain():
     out = skill.execute({"action": "fetch", "source": "geckoterminal", "token": TOKEN})
     assert out["error_code"] == "invalid_params"
     session.get.assert_not_called()
+
+
+# --------------------------------------------------------------- redirects
+
+
+class RedirectResponse(FakeResponse):
+    """3xx reply; a Location header is present or absent."""
+
+    def __init__(self, status_code, location=None):
+        super().__init__(status_code=status_code, text="")
+        self.headers = {"Location": location} if location else {}
+
+
+_REDIRECT_CASES = [
+    (
+        {"action": "fetch", "chain": "base", "pool_address": POOL},
+        "geckoterminal",
+        1,
+    ),
+    (
+        {"action": "resolve_pool", "chain": "base", "token": TOKEN},
+        "geckoterminal",
+        1,
+    ),
+    (
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        },
+        "coingecko",
+        1,
+    ),
+    ({"action": "fetch", "pair": "BTC/USDT"}, "binance", 1),
+]
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("params,source,calls", _REDIRECT_CASES)
+def test_redirect_returns_structured_error_and_is_not_followed(
+    params, source, calls, status
+):
+    skill, session = _make_skill(
+        RedirectResponse(status, "https://evil.example.com/steal")
+    )
+    out = skill.execute(params)
+    assert out == {
+        "status": "error",
+        "error_code": "unexpected_redirect",
+        "error": f"Upstream returned HTTP {status} redirect; refusing to follow.",
+        "source": source,
+    }
+    assert session.get.call_count == calls
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+    assert "evil.example.com" not in json.dumps(out)
+
+
+def test_redirect_without_location_header_does_not_crash():
+    skill, _ = _make_skill(RedirectResponse(302))
+    out = skill.execute({"action": "fetch", "chain": "base", "pool_address": POOL})
+    assert out["status"] == "error"
+    assert out["error_code"] == "unexpected_redirect"
+    assert "candles" not in out
+
+
+def test_redirect_on_second_call_still_fails_closed():
+    skill, session = _make_skill(
+        FakeResponse(body=CG_COIN), RedirectResponse(301, "https://x.test/")
+    )
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+        }
+    )
+    assert out["error_code"] == "unexpected_redirect"
+    assert session.get.call_count == 2
+
+
+# --------------------------------------------------------- null volume (v)
+
+
+def test_manifest_declares_nullable_candle_volume(manifest):
+    items = manifest["outputs"]["candles"]["items"]
+    assert set(items["properties"]) == {"t", "o", "h", "l", "c", "v"}
+    assert "null" in items["properties"]["v"]["type"]
+    assert "string" in items["properties"]["v"]["type"]
+
+
+def test_coingecko_output_validates_against_manifest_candle_schema(manifest):
+    import jsonschema
+
+    skill, _ = _cg_skill(FakeResponse(body=CG_COIN), FakeResponse(body=_cg_rows(4)))
+    out = skill.execute(
+        {
+            "action": "fetch",
+            "source": "coingecko",
+            "chain": "base",
+            "token": TOKEN,
+            "interval": "4h",
+            "limit": 4,
+        }
+    )
+    assert out["status"] == "ok"
+    schema = manifest["outputs"]["candles"]["items"]
+    for candle in out["candles"]:
+        assert candle["v"] is None
+        jsonschema.validate(candle, schema)
+
+
+def test_binance_output_validates_against_manifest_candle_schema(manifest):
+    import jsonschema
+
+    skill, _ = _make_skill(FakeResponse(body=_bn_rows(3)))
+    out = skill.execute({"action": "fetch", "pair": "BTC/USDT", "limit": 3})
+    schema = manifest["outputs"]["candles"]["items"]
+    for candle in out["candles"]:
+        jsonschema.validate(candle, schema)

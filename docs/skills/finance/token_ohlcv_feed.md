@@ -63,7 +63,7 @@ The skill lives in `skills/finance/token_ohlcv_feed/`. Roles: [Skill anatomy](..
 
 ### Effect (`skill.py`)
 
-Source adapters, the shared normalizer, host allowlist, and fail-closed error mapping. Requests use `allow_redirects=False` and a bounded timeout (default 10s, max 30s).
+Source adapters, the shared normalizer, host allowlist, and fail-closed error mapping. Requests use `allow_redirects=False` (any 3xx returns `unexpected_redirect`) and a bounded timeout (default 10s, max 30s).
 
 ### Directive (`instructions.md`)
 
@@ -263,7 +263,7 @@ Errors fail closed:
 }
 ```
 
-`error_code` is one of `invalid_params`, `unsupported_chain`, `invalid_address`, `unsupported_interval`, `rate_limited`, `timeout`, `upstream_error`, `malformed_payload`, `not_found`.
+`error_code` is one of `invalid_params`, `unsupported_chain`, `invalid_address`, `unsupported_interval`, `rate_limited`, `unexpected_redirect`, `timeout`, `upstream_error`, `malformed_payload`, `not_found`.
 
 ## Limitations
 

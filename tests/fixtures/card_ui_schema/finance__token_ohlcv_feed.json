@@ -14,9 +14,54 @@
       "gaps_detected": 0,
       "dropped_rows": 0,
       "candles": [
-        {"t": "2026-12-10T10:00:00Z", "o": "0.0121", "h": "0.0129", "l": "0.0118", "c": "0.0126", "v": "8420000"},
-        {"t": "2026-12-10T11:00:00Z", "o": "0.0126", "h": "0.0130", "l": "0.0124", "c": "0.0128", "v": "5100000"}
+        {
+          "t": "2026-12-10T10:00:00Z",
+          "o": "0.0121",
+          "h": "0.0129",
+          "l": "0.0118",
+          "c": "0.0126",
+          "v": "8420000"
+        },
+        {
+          "t": "2026-12-10T11:00:00Z",
+          "o": "0.0126",
+          "h": "0.0130",
+          "l": "0.0124",
+          "c": "0.0128",
+          "v": "5100000"
+        }
       ]
+    },
+    {
+      "status": "ok",
+      "source": "coingecko",
+      "chain": "base",
+      "chain_id": 8453,
+      "token": "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "coin_id": "degen-base",
+      "pair": "DEGEN/USD",
+      "interval": "4h",
+      "candles_count": 1,
+      "complete": false,
+      "stale": false,
+      "gaps_detected": 0,
+      "dropped_rows": 0,
+      "candles": [
+        {
+          "t": "2026-12-25T14:00:00Z",
+          "o": "0.00046467",
+          "h": "0.00046649",
+          "l": "0.00046457",
+          "c": "0.00046649",
+          "v": null
+        }
+      ]
+    },
+    {
+      "status": "error",
+      "error_code": "unexpected_redirect",
+      "error": "Upstream returned HTTP 302 redirect; refusing to follow.",
+      "source": "binance"
     }
   ]
 }
