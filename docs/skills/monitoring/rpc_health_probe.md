@@ -59,6 +59,8 @@ When to probe, how to read `all_healthy` / `reasons` / lag fields.
 
 Guides: [Usage index](../../usage/README.md) · [Agent loops](../../usage/agent_loops.md) · [API keys](../../usage/api_keys.md).
 
+The offline [RPC health chain demo](../../../examples/rpc_health_chain_demo.py) runs `defi/evm_reader` for a healthy endpoint and skips it for a wrong-chain endpoint.
+
 Use `bundle["class"]()` in the snippets below; explicit `bundle["module"].RpcHealthProbeSkill()` also works.
 
 Sample user message: *Probe Base RPC health before I swap.*
