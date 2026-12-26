@@ -1,0 +1,141 @@
+name: finance/token_ohlcv_feed
+version: 0.1.0
+tier: core
+shape: atomic
+target:
+  - software
+tags:
+  - ohlcv
+  - candles
+  - market_data
+  - dex
+  - crypto
+  - normalization
+description: |
+  Normalized OHLCV candle feed for crypto tokens and DEX pools. Pulls candles
+  from the GeckoTerminal public API and returns one uniform schema: UTC
+  ISO-8601 timestamps, decimal-string prices, sorted and deduplicated, with
+  completeness metadata (complete, stale, gaps_detected, candles_count).
+  Acquisition and normalization only - no indicators, signals, or predictions.
+  Also ranks the highest-liquidity pools for a token (resolve_pool).
+short_description: "Normalized OHLCV candles for crypto tokens and DEX pools."
+category: finance
+issuer:
+  name: latentloop712
+  email: anandswati712@gmail.com
+  github: latentloop712
+parameters:
+  type: object
+  properties:
+    action:
+      type: string
+      description: >
+        fetch returns normalized candles; resolve_pool ranks the
+        highest-liquidity pools for a chain and token.
+      enum:
+        - fetch
+        - resolve_pool
+    source:
+      type: string
+      description: >
+        Data source. auto (default) selects GeckoTerminal for on-chain input
+        (chain plus token or pool_address).
+      enum:
+        - auto
+        - geckoterminal
+    chain:
+      type: string
+      description: "EVM chain slug known to evm config (e.g. base, ethereum, arbitrum)."
+    token:
+      type: string
+      description: "Token contract address (0x + 40 hex). Resolved to its top-liquidity pool."
+    pool_address:
+      type: string
+      description: "Pool contract address (0x + 40 hex). Fetched directly; takes precedence over token."
+    interval:
+      type: string
+      description: "Candle size. Default 1h."
+      enum:
+        - 1m
+        - 5m
+        - 15m
+        - 1h
+        - 4h
+        - 1d
+    limit:
+      type: integer
+      description: >
+        fetch: number of candles (default 100, max 1000).
+        resolve_pool: number of pools (default 5, max 20).
+      minimum: 1
+      maximum: 1000
+    timeout_s:
+      type: number
+      description: "Per-request HTTP timeout in seconds. Default 10. Capped at 30."
+  required:
+    - action
+    - chain
+outputs:
+  status:
+    type: string
+    description: "ok | error"
+  error_code:
+    type: string
+    description: >
+      Present on error: invalid_params, unsupported_chain, invalid_address,
+      rate_limited, timeout, upstream_error, malformed_payload, not_found.
+  source:
+    type: string
+    description: "Resolved data source."
+  chain:
+    type: string
+    description: "Chain slug as requested."
+  chain_id:
+    type: integer
+    description: "EVM chain id from operator evm config."
+  pool_address:
+    type: string
+    description: "Lowercase pool address the candles come from."
+  pair:
+    type: string
+    description: "Pool pair label, e.g. DEGEN/WETH."
+  interval:
+    type: string
+    description: "Candle size actually returned."
+  candles_count:
+    type: integer
+    description: "Number of candles returned after normalization."
+  complete:
+    type: boolean
+    description: "True when candles_count reached limit with no gaps and no dropped rows."
+  stale:
+    type: boolean
+    description: "True when the newest candle lags now by more than 2 intervals."
+  gaps_detected:
+    type: integer
+    description: "Count of missing candle slots between returned candles."
+  dropped_rows:
+    type: integer
+    description: "Upstream rows discarded as invalid (NaN, inf, negative, malformed)."
+  candles:
+    type: array
+    description: "Ascending list of {t, o, h, l, c, v}; t is UTC ISO-8601, prices are decimal strings."
+  pools:
+    type: array
+    description: "resolve_pool result: pools ranked by liquidity_usd, descending."
+constitution: |
+  1. READ-ONLY DATA: Only issue HTTP GET requests to allowlisted market-data
+     hosts. No signing, no keys for wallets, no trade execution.
+  2. FAIL CLOSED: Unknown or unmapped chains, invalid addresses, HTTP 429/5xx,
+     redirects, empty or malformed payloads return status error with an
+     error_code. Never return partial or invented candles.
+  3. NO INVENTED DATA: Never fill gaps, interpolate, or estimate prices.
+     Report gaps_detected and stale instead.
+  4. BOUNDED: timeout_s is capped at 30 seconds and limit at 1000 candles.
+  5. SECRETS: Never echo API keys or full request URLs in errors.
+  6. NOT FINANCIAL ADVICE: Candles are market data, not signals or predictions.
+requirements:
+  - "requests"
+presentation:
+  icon: "candlestick-chart"
+  color: "#2D9CDB"

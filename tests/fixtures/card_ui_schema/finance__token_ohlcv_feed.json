@@ -1,0 +1,22 @@
+{
+  "samples": [
+    {
+      "status": "ok",
+      "source": "geckoterminal",
+      "chain": "base",
+      "chain_id": 8453,
+      "pool_address": "0xc9034c3e7f58003e6ae0c8438e7c8f4598d5acaa",
+      "pair": "DEGEN/WETH",
+      "interval": "1h",
+      "candles_count": 2,
+      "complete": true,
+      "stale": false,
+      "gaps_detected": 0,
+      "dropped_rows": 0,
+      "candles": [
+        {"t": "2026-12-10T10:00:00Z", "o": "0.0121", "h": "0.0129", "l": "0.0118", "c": "0.0126", "v": "8420000"},
+        {"t": "2026-12-10T11:00:00Z", "o": "0.0126", "h": "0.0130", "l": "0.0124", "c": "0.0128", "v": "5100000"}
+      ]
+    }
+  ]
+}
