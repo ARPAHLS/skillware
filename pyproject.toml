@@ -201,6 +201,8 @@ finance_ephemeral_wallet = [
     "eth_account",
 ]
 
+finance_technical_indicators = []
+
 finance_uk_companies_house_handler = []
 
 finance_wallet_screening = []

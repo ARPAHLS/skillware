@@ -333,6 +333,16 @@ LOCAL_EXECUTE_SMOKE_SCRIPTS: List[Tuple[str, List[str]]] = [
             '"status": "success"',
         ],
     ),
+    (
+        "technical_indicators_demo.py",
+        [
+            "finance/technical_indicators Offline Demo",
+            "trend_regime=",
+            "Resampled Crypto 1h -> 4h (DEGEN/USD):",
+            "atr=not_available",
+            "Demo completed successfully.",
+        ],
+    ),
 ]
 
 # Provider-dependent scripts that are deliberately excluded from CI smoke tests because

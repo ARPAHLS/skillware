@@ -1,0 +1,107 @@
+{
+  "samples": [
+    {
+      "status": "ok",
+      "symbol": "AAPL",
+      "interval": "1d",
+      "candles_used": 60,
+      "input_report": {
+        "format_detected": "records_ohlcv",
+        "price_field": "close",
+        "duplicates_dropped": 0,
+        "out_of_order_fixed": 0,
+        "invalid_rows_dropped": 0,
+        "gaps_detected": 0,
+        "largest_gap_seconds": 0,
+        "volume_available": true,
+        "ohlc_available": true
+      },
+      "as_of": "2026-12-10",
+      "last_close": "126.40",
+      "indicators": {
+        "rsi": {
+          "period": 14,
+          "value": 68.4
+        },
+        "macd": {
+          "fast": 12,
+          "slow": 26,
+          "signal": 9,
+          "line": 2.31,
+          "signal_line": 1.87,
+          "histogram": 0.44
+        }
+      },
+      "readings": {
+        "rsi": "bullish_momentum_near_overbought",
+        "macd": "bullish_above_signal"
+      },
+      "analysis": {
+        "trend_regime": "uptrend",
+        "momentum_regime": "strong",
+        "volatility_regime": {
+          "state": "normal",
+          "percentile": 54
+        },
+        "volume_regime": "above_average",
+        "divergences": [],
+        "ma_cross": {
+          "type": "golden_cross",
+          "bars_ago": 18,
+          "pair": "ema_12_26"
+        },
+        "support_levels": [
+          "120.10"
+        ],
+        "resistance_levels": [
+          "128.50"
+        ],
+        "fibonacci": {
+          "direction": "upswing",
+          "swing_low": "100.00",
+          "swing_high": "127.10",
+          "retrace_382": "116.75",
+          "retrace_618": "110.35"
+        },
+        "confluence": {
+          "bullish": 6,
+          "bearish": 0,
+          "neutral": 2,
+          "score": 0.75
+        },
+        "summary": "Uptrend with strong ADX; momentum strong (RSI: bullish momentum near overbought); volume above average."
+      },
+      "insufficient_data": [],
+      "warnings": [],
+      "disclaimer": "Descriptive technical state only. Not investment advice."
+    },
+    {
+      "status": "ok",
+      "symbol": "DEGEN/USD",
+      "interval": "1h",
+      "candles_used": 30,
+      "input_report": {
+        "format_detected": "array_ohlcv",
+        "price_field": "close",
+        "duplicates_dropped": 0,
+        "out_of_order_fixed": 0,
+        "invalid_rows_dropped": 0,
+        "gaps_detected": 0,
+        "largest_gap_seconds": 0,
+        "volume_available": true,
+        "ohlc_available": true
+      },
+      "as_of": "2026-12-10T10:00:00Z",
+      "last_close": "0.0126",
+      "indicators": {
+        "rsi": {
+          "period": 14,
+          "value": 58.86
+        }
+      },
+      "insufficient_data": [],
+      "warnings": [],
+      "disclaimer": "Descriptive technical state only. Not investment advice."
+    }
+  ]
+}

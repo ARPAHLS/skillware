@@ -1,0 +1,155 @@
+name: "finance/technical_indicators"
+version: "0.1.0"
+tier: core
+shape: atomic
+target:
+  - software
+tags:
+  - finance
+  - technical_analysis
+  - indicators
+  - ohlcv
+  - equities
+  - crypto
+description: >
+  Deterministic, offline, asset-agnostic technical analysis engine. Normalizes
+  yfinance/pandas records, compact OHLCV JSON, CCXT/Binance arrays, CoinGecko
+  OHLC, close-only series, and CSV strings, then computes Decimal indicators
+  plus threshold readings, market regimes, divergences, support/resistance,
+  Fibonacci retracements, and confluence scoring.
+short_description: "Asset-agnostic offline OHLCV technical analysis, indicators, and regime engine."
+issuer:
+  name: Nilkamal Adhikari
+  email: nilkamaladhikari2005@gmail.com
+  github: Nilkamal21
+category: "finance"
+parameters:
+  type: object
+  properties:
+    action:
+      type: string
+      description: "Action to execute: analyze (indicators + readings + regime summary), compute (indicators only), or validate_input (normalization report only)."
+      enum:
+        - analyze
+        - compute
+        - validate_input
+      default: analyze
+    symbol:
+      type: string
+      description: "Optional asset ticker or pair label echoed in output (e.g. AAPL, DEGEN/USD)."
+    candles:
+      type: array
+      description: "OHLCV candle list: yfinance/pandas dicts, compact {t,o,h,l,c,v} dicts, CCXT/Binance arrays, or 5-element CoinGecko arrays."
+    closes:
+      type: array
+      items:
+        type: number
+      description: "Close-only numeric price series when OHLCV rows are unavailable."
+    csv:
+      type: string
+      description: "CSV text with header row (Date/Open/High/Low/Close/Volume aliases). No file I/O."
+    indicators:
+      type: array
+      items:
+        type: string
+      description: "Indicator names to compute (sma, ema, wma, macd, adx, parabolic_sar, ichimoku, rsi, stochastic, stoch_rsi, cci, williams_r, roc, bollinger, atr, keltner, realized_volatility, max_drawdown, obv, vwap, mfi, volume_sma_ratio, cmf, pivots, support_resistance, fibonacci, high_low_distance). Omit for defaults or pass ['all'] for all."
+    params:
+      type: object
+      description: "Optional per-indicator periods, multipliers, and threshold overrides (e.g. rsi_period, sma_periods, ema_periods, thresholds)."
+    price_field:
+      type: string
+      description: "Price field to use for record/CSV inputs: close (default) or adj_close."
+      enum:
+        - close
+        - adj_close
+      default: close
+    interval:
+      type: string
+      description: "Optional timeframe label (e.g. 1h, 1d); inferred from median timestamp delta when omitted."
+    resample:
+      type: string
+      description: "Optional higher timeframe to aggregate candles into before analysis (1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1d, 1w)."
+      enum:
+        - 1m
+        - 3m
+        - 5m
+        - 15m
+        - 30m
+        - 1h
+        - 2h
+        - 4h
+        - 6h
+        - 12h
+        - 1d
+        - 1w
+    strict:
+      type: boolean
+      description: "Fail closed on any invalid, out-of-order, or duplicate candle row instead of dropping and reporting."
+      default: false
+    max_candles:
+      type: integer
+      description: "Maximum input candles accepted (1 to 20000, default 20000)."
+      default: 20000
+    precision:
+      type: integer
+      description: "Rounding precision for output indicator values (1 to 12, default 6)."
+      default: 6
+    series_tail:
+      type: integer
+      description: "Optional number of trailing indicator bars to include per indicator (0 to 500, default 0)."
+      default: 0
+  required: []
+outputs:
+  status:
+    type: string
+    description: "Execution outcome: ok, partial, or error."
+  symbol:
+    type: string
+    description: "Echoed asset symbol or null."
+  interval:
+    type: string
+    description: "Inferred or provided candle timeframe."
+  candles_used:
+    type: integer
+    description: "Number of valid, deduplicated candles used."
+  input_report:
+    type: object
+    description: "Normalization audit counts (format_detected, duplicates_dropped, out_of_order_fixed, invalid_rows_dropped, gaps_detected, volume_available)."
+  as_of:
+    type: string
+    description: "Timestamp of the final normalized candle."
+  last_close:
+    type: string
+    description: "Decimal string of the last normalized close price."
+  indicators:
+    type: object
+    description: "Computed indicator values keyed by indicator name."
+  readings:
+    type: object
+    description: "Deterministic threshold readings per indicator (action: analyze)."
+  analysis:
+    type: object
+    description: "Trend/momentum/volatility/volume regimes, divergences, MA cross recency, support/resistance, Fibonacci, confluence score, and summary (action: analyze)."
+  insufficient_data:
+    type: array
+    description: "Requested indicators skipped due to short history, with required_candles."
+  warnings:
+    type: array
+    description: "Non-fatal data quality or warm-up warnings."
+  disclaimer:
+    type: string
+    description: "Mandatory non-advice disclaimer."
+  error_code:
+    type: string
+    description: "Structured error code when status is error."
+requirements: []
+env_vars: {}
+constitution: |
+  1. READ-ONLY & OFFLINE: Never fetch remote prices, touch network sockets, or read local files.
+  2. DESCRIPTIVE ONLY: Return technical measurements and regimes only; never emit buy, sell, hold signals, or price targets.
+  3. ALWAYS INCLUDE DISCLAIMER: Every response must include the non-advice disclaimer.
+  4. NO FABRICATED DATA: Insufficient history or missing volume must report insufficient_data or not_available; never interpolate gaps.
+  5. BOUNDED INPUTS: Enforce max_candles (<= 20000) and period limits; fail closed on invalid or oversized payloads.
+presentation:
+  icon: "activity"
+  color: "#2E86AB"
