@@ -3,6 +3,7 @@ from skillware.cli import (
     _resolve_pytest_targets,
     _parse_examples_index,
     _load_examples_index,
+    _read_bundled_examples_readme,
     _examples_readme_path,
     _example_counts_by_skill,
     _example_github_url,
@@ -870,6 +871,53 @@ def test_cmd_examples_works_offline_without_checkout(monkeypatch):
     )
     assert rc == 0
     assert "gemini_tos_evaluator.py" in buf.getvalue()
+
+
+def test_cmd_list_show_examples_works_offline_without_checkout(monkeypatch):
+    import io
+    from rich.console import Console
+
+    monkeypatch.setattr("skillware.cli._examples_readme_path", lambda: None)
+    _go_offline(monkeypatch)
+
+    buf = io.StringIO()
+    cmd_list(
+        category_filter="compliance",
+        show_examples=True,
+        console=Console(file=buf, force_terminal=False, width=300),
+    )
+    output = buf.getvalue()
+    assert "cannot show example counts" not in output
+    row = next(
+        line for line in output.splitlines() if "compliance/tos_evaluator" in line
+    )
+    assert row.split()[-1].isdigit()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError(),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte"),
+        ModuleNotFoundError(),
+        TypeError(),
+    ],
+)
+def test_bundled_examples_readme_unreadable_returns_none(monkeypatch, error):
+    def fail(package):
+        raise error
+
+    monkeypatch.setattr("importlib.resources.files", fail)
+
+    assert _read_bundled_examples_readme() is None
+
+
+def test_bundled_examples_readme_without_index_returns_none(monkeypatch):
+    monkeypatch.setattr(
+        "skillware.cli.read_bundled_examples_readme", lambda: "# Not the index\n"
+    )
+
+    assert _read_bundled_examples_readme() is None
 
 
 def test_examples_readme_path_finds_checkout_from_outside_it(tmp_path, monkeypatch):

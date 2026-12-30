@@ -488,7 +488,10 @@ def _examples_readme_path() -> Optional[Path]:
 
 def _read_bundled_examples_readme() -> Optional[str]:
     """Read the examples index copy shipped inside the installed package."""
-    return read_bundled_examples_readme()
+    text = read_bundled_examples_readme()
+    if text is None or _EXAMPLES_SECTION_HEADING not in text:
+        return None
+    return text
 
 
 def _fetch_examples_readme_from_github() -> Optional[str]:
@@ -801,7 +804,8 @@ def cmd_list(
         rows, readme_source = _load_examples_index()
         if readme_source is None:
             console.print(
-                "examples/README.md not found locally or on GitHub; "
+                "examples/README.md not found locally, in the bundled package, "
+                "or on GitHub; "
                 "cannot show example counts.",
                 style=ERROR_STYLE,
             )
@@ -1161,7 +1165,8 @@ def cmd_examples(
     rows, readme_source = _load_examples_index()
     if readme_source is None:
         console.print(
-            "Could not load examples/README.md from the repo or GitHub.",
+            "Could not load examples/README.md from the repo, "
+            "the bundled package, or GitHub.",
             style=ERROR_STYLE,
         )
         return 1

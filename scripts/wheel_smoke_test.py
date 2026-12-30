@@ -198,11 +198,24 @@ def _verify_examples_index(failures: List[str]) -> None:
     def _offline(*args, **kwargs):
         raise requests.ConnectionError("network disabled by wheel smoke test")
 
+    if cli._examples_readme_path() is not None:
+        failures.append("examples index: a checkout README shadows the bundled copy")
+
     original_get = requests.get
     requests.get = _offline
     try:
-        if cli.cmd_examples(console=Console(file=io.StringIO())) != 0:
+        buf = io.StringIO()
+        if cli.cmd_examples(console=Console(file=buf, width=220)) != 0:
             failures.append("examples index: `skillware examples` failed offline")
+        elif "gmail_handler_demo.py" not in buf.getvalue():
+            failures.append("examples index: indexed script missing from output")
+
+        buf = io.StringIO()
+        cli.cmd_list(show_examples=True, console=Console(file=buf, width=300))
+        if "cannot show example counts" in buf.getvalue():
+            failures.append(
+                "examples index: `skillware list --examples` failed offline"
+            )
     finally:
         requests.get = original_get
 

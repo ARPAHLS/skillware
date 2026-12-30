@@ -264,7 +264,7 @@ def read_bundled_examples_readme() -> Optional[str]:
     try:
         bundled = resources.files("skillware") / "data" / "examples_README.md"
         return bundled.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError, ModuleNotFoundError, TypeError):
         return None
 
 
