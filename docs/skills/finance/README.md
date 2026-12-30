@@ -20,6 +20,7 @@ This hub is the documentation landing page for Skillware **finance** agent skill
 - Spend-capped agent HTTP pay session: `finance/ephemeral_wallet` (`create_session` → `quote` → `pay` / `revoke`).
 - Screen an Ethereum address against OFAC / FBI / mixer lists before a host agent acts: `finance/wallet_screening`.
 - UK entity diligence: `finance/uk_companies_house_handler` `run_pipeline` (resolve → officers → filings).
+- Technical regime & indicator check on host-fetched OHLCV candles: `finance/technical_indicators` (`analyze` / `compute` / `validate_input`).
 
 ## Load by registry ID
 

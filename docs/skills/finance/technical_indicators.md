@@ -31,7 +31,7 @@ Deterministic, offline, asset-agnostic **technical analysis engine**. Accepts eq
 
 ### Indicator catalog
 
-- **Trend:** `sma`, `ema`, `wma`, `macd`, `adx`, `parabolic_sar`, `ichimoku`
+- **Trend:** `sma`, `ema`, `wma`, `macd`, `adx`, `parabolic_sar`, `ichimoku` (`senkou_span_a` and `senkou_span_b` are the latest forward-projected cloud spans)
 - **Momentum:** `rsi`, `stochastic`, `stoch_rsi`, `cci`, `williams_r`, `roc`
 - **Volatility:** `bollinger`, `atr`, `keltner`, `realized_volatility`, `max_drawdown`
 - **Volume:** `obv`, `vwap`, `mfi`, `volume_sma_ratio`, `cmf` (returns `not_available` when volume is absent or all-zero)
@@ -101,18 +101,22 @@ USER_MESSAGE = (
 ### Gemini
 
 ```python
+import os
+
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 bundle = SkillLoader.load_skill("finance/technical_indicators")
 skill = bundle["class"]()
 client = genai.Client()
 gemini_tool = SkillLoader.to_gemini_tool(bundle)
 response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
+    model=GEMINI_MODEL,
     contents=USER_MESSAGE,
     config=types.GenerateContentConfig(
         tools=[gemini_tool],

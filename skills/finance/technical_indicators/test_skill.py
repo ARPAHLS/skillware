@@ -261,9 +261,16 @@ def test_hostile_and_messy_inputs(skill):
     assert all_bad["status"] == "error"
     assert all_bad["error_code"] == "all_rows_invalid"
 
-    # Schema rejection
+    # Schema rejection: direct validate_params raises; execute() fails closed
     with pytest.raises(SkillwareParamValidationError):
-        skill.execute({"action": "compute", "candles": "not-a-list"})
+        skill.validate_params({"action": "compute", "candles": "not-a-list"})
+    schema_err = skill.execute({"action": "compute", "candles": "not-a-list"})
+    assert schema_err["status"] == "error"
+    assert schema_err["error_code"] == "invalid_params"
+
+    non_dict_err = skill.execute(["not", "a", "dict"])  # type: ignore[arg-type]
+    assert non_dict_err["status"] == "error"
+    assert non_dict_err["error_code"] == "invalid_params"
 
 
 def test_insufficient_data_boundaries_and_partial_status(skill):
@@ -307,13 +314,13 @@ def test_determinism_and_shuffled_order(skill, parity_data):
     args1 = {
         "action": "compute",
         "candles": candles,
-        "indicators": "all",
+        "indicators": ["all"],
         "series_tail": 3,
     }
     args2 = {
         "action": "compute",
         "candles": shuffled,
-        "indicators": "all",
+        "indicators": ["all"],
         "series_tail": 3,
     }
 
@@ -335,7 +342,7 @@ def test_extended_indicators_parity_and_coverage(skill):
         {
             "action": "compute",
             "candles": ext["candles"],
-            "indicators": "all",
+            "indicators": ["all"],
             "precision": 8,
         }
     )
@@ -584,15 +591,101 @@ def test_skill_context_audit_and_stress_20k_and_threads(tmp_path):
         for i in range(20000)
     ]
     t0 = time.perf_counter()
-    big_out = skill.execute({"action": "analyze", "candles": big, "indicators": "all"})
+    big_out = skill.execute(
+        {"action": "analyze", "candles": big, "indicators": ["all"]}
+    )
     elapsed = time.perf_counter() - t0
     assert big_out["status"] == "ok"
     assert big_out["candles_used"] == 20000
     assert elapsed < 15.0, f"20k run took too long: {elapsed:.2f}s"
 
     # Concurrent execution determinism
-    small_payload = {"action": "analyze", "candles": candles_100, "indicators": "all"}
+    small_payload = {
+        "action": "analyze",
+        "candles": candles_100,
+        "indicators": ["all"],
+    }
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         outs = list(pool.map(lambda _: skill.execute(small_payload), range(4)))
     baseline = json.dumps(outs[0], sort_keys=True)
     assert all(json.dumps(o, sort_keys=True) == baseline for o in outs[1:])
+
+    # SkillContext accepts ["all"] cleanly
+    ctx_all = ctx.execute(
+        "finance/technical_indicators",
+        {"action": "analyze", "candles": candles_100, "indicators": ["all"]},
+    )
+    assert ctx_all["status"] == "partial"
+
+
+def test_review_regressions_large_volume_bad_epochs_and_invalid_params(skill):
+    # 1. Meme-token volume 1e24 on OBV must not raise decimal.InvalidOperation
+    meme_candles = [
+        [
+            1764720000000 + i * 3_600_000,
+            1.0,
+            1.1,
+            0.9,
+            1.0 + i * 0.01,
+            1e24 + i * 1e20,
+        ]
+        for i in range(10)
+    ]
+    meme_out = skill.execute(
+        {"action": "analyze", "candles": meme_candles, "indicators": ["obv", "vwap"]}
+    )
+    assert meme_out["status"] == "ok"
+    assert meme_out["indicators"]["obv"]["value"] > 0
+
+    # 2. Bogus huge epoch & leading None row drop cleanly in non-strict mode
+    mixed = [
+        None,
+        [9999999999999999999, 10, 11, 9, 10.5, 100],
+        [1764720000000, 10, 11, 9, 10.2, 100],
+        [1764723600000, 10.2, 11.2, 9.8, 10.8, 150],
+    ]
+    dropped = skill.execute({"action": "validate_input", "candles": mixed})
+    assert dropped["status"] == "ok"
+    assert dropped["candles_used"] == 2
+    assert dropped["input_report"]["invalid_rows_dropped"] == 2
+
+    strict_bad = skill.execute(
+        {"action": "validate_input", "candles": mixed[1:], "strict": True}
+    )
+    assert strict_bad["status"] == "error"
+    assert strict_bad["error_code"] == "invalid_row"
+
+    # 3. Invalid params (None, 0, bad types) fail closed with invalid_params
+    for bad_req in (
+        {
+            "action": "compute",
+            "candles": meme_candles,
+            "indicators": ["stochastic"],
+            "params": {"stoch_k_period": None},
+        },
+        {
+            "action": "compute",
+            "candles": meme_candles,
+            "indicators": ["ichimoku"],
+            "params": {"ichimoku_tenkan": None},
+        },
+        {
+            "action": "analyze",
+            "candles": meme_candles,
+            "indicators": ["sma"],
+            "params": {"sma_periods": [5], "rsi_period": 0},
+        },
+        {
+            "action": "compute",
+            "candles": meme_candles,
+            "indicators": ["support_resistance"],
+            "params": {"sr_wing": "bad"},
+        },
+    ):
+        err = skill.execute(bad_req)
+        assert err["status"] == "error"
+        assert err["error_code"] == "invalid_params"
+
+    # 4. Standalone path load works cleanly via _load_local_submodule
+    bundle = SkillLoader.load_skill(str(Path(__file__).resolve().parent))
+    assert bundle["manifest"]["name"] == "finance/technical_indicators"

@@ -6,18 +6,36 @@ from __future__ import annotations
 
 import importlib.util
 import os
-from typing import Any, Dict, List, Optional
+import sys
+from typing import Any, Dict, List, Mapping, Optional
 
-from skillware.core.base_skill import BaseSkill
+from skillware.core.base_skill import BaseSkill, SkillwareParamValidationError
+
+_PKG_NAME = "skills_finance_technical_indicators"
 
 
 def _load_local_submodule(name: str):
+    if _PKG_NAME not in sys.modules:
+        pkg_spec = importlib.util.spec_from_loader(
+            _PKG_NAME, loader=None, is_package=True
+        )
+        if pkg_spec is None:
+            raise ImportError(f"Cannot create package spec for {_PKG_NAME}")
+        pkg_mod = importlib.util.module_from_spec(pkg_spec)
+        pkg_mod.__path__ = [os.path.dirname(os.path.abspath(__file__))]
+        sys.modules[_PKG_NAME] = pkg_mod
+
+    mod_name = f"{_PKG_NAME}.{name}"
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
+
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
-    mod_name = f"skills_finance_technical_indicators_{name}"
     spec = importlib.util.spec_from_file_location(mod_name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load {name}.py from {path}")
     mod = importlib.util.module_from_spec(spec)
+    mod.__package__ = _PKG_NAME
+    sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -62,13 +80,24 @@ class TechnicalIndicatorsSkill(BaseSkill):
         params: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        if params is not None and not isinstance(params, Mapping):
+            return self._error(
+                "invalid_params",
+                f"Parameters must be a JSON object, got {type(params).__name__}.",
+            )
+
         payload = dict(params or {})
         payload.update(kwargs)
 
-        if payload.get("indicators") == "all":
-            payload["indicators"] = list(indicators.ALL_INDICATORS)
-
-        self.validate_params(payload)
+        try:
+            self.validate_params(payload)
+        except SkillwareParamValidationError as exc:
+            raw_sym = payload.get("symbol")
+            return self._error(
+                "invalid_params",
+                str(exc),
+                symbol=raw_sym if isinstance(raw_sym, str) else None,
+            )
 
         action = str(payload.get("action") or "analyze").strip().lower()
         symbol = payload.get("symbol")
@@ -210,9 +239,12 @@ class TechnicalIndicatorsSkill(BaseSkill):
         }
 
         if action == "analyze":
-            readings, summary_analysis = analysis.build_readings_and_analysis(
-                series, computed, ind_params
-            )
+            try:
+                readings, summary_analysis = analysis.build_readings_and_analysis(
+                    series, computed, ind_params
+                )
+            except ValueError as exc:
+                return self._error("invalid_params", str(exc), symbol=symbol)
             response["readings"] = readings
             response["analysis"] = summary_analysis
 

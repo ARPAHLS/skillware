@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .indicators import (
+    _validate_period,
     compute_atr_series,
     compute_bollinger_series,
     compute_ema_series,
@@ -198,7 +199,7 @@ def build_readings_and_analysis(
     votes: List[str] = []  # "bullish" | "bearish" | "neutral"
 
     # 1. RSI reading
-    rsi_period = int(cfg.get("rsi_period", 14))
+    rsi_period = _validate_period("rsi_period", cfg.get("rsi_period", 14), minimum=1)
     rsi_series = compute_rsi_series(closes, rsi_period)
     rsi_entry = computed.get("rsi")
     if isinstance(rsi_entry, dict) and isinstance(rsi_entry.get("value"), (int, float)):
@@ -226,9 +227,11 @@ def build_readings_and_analysis(
             votes.append("neutral")
 
     # 2. MACD reading
-    macd_fast = int(cfg.get("macd_fast", 12))
-    macd_slow = int(cfg.get("macd_slow", 26))
-    macd_sig = int(cfg.get("macd_signal", 9))
+    macd_fast = _validate_period("macd_fast", cfg.get("macd_fast", 12), minimum=1)
+    macd_slow = _validate_period("macd_slow", cfg.get("macd_slow", 26), minimum=2)
+    macd_sig = _validate_period("macd_signal", cfg.get("macd_signal", 9), minimum=1)
+    if macd_fast >= macd_slow:
+        raise ValueError("macd_fast must be strictly less than macd_slow")
     _, _, macd_hist = compute_macd_series(closes, macd_fast, macd_slow, macd_sig)
     macd_entry = computed.get("macd")
     if isinstance(macd_entry, dict) and "line" in macd_entry:

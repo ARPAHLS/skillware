@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from decimal import Context, Decimal, ROUND_HALF_EVEN, localcontext
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from .normalizer import Candle, DECIMAL_CTX, NormalizedSeries, to_decimal
@@ -64,10 +64,11 @@ def round_number(
     value: Decimal, precision: int = DEFAULT_PRECISION
 ) -> Union[int, float]:
     """Round Decimal deterministically for JSON output."""
-    with localcontext(DECIMAL_CTX):
-        if value == 0:
-            return 0
-        abs_v = abs(value)
+    if value == 0:
+        return 0
+    abs_v = abs(value)
+    ctx_prec = max(DECIMAL_CTX.prec, abs(value.adjusted()) + precision + 4)
+    with localcontext(Context(prec=ctx_prec, rounding=ROUND_HALF_EVEN)):
         if abs_v >= Decimal(1):
             quantum = Decimal(10) ** (-precision)
             rounded = value.quantize(quantum, rounding=ROUND_HALF_EVEN)
@@ -82,9 +83,10 @@ def round_number(
 
 def format_decimal_str(value: Decimal, precision: int = 2) -> str:
     """Format Decimal as fixed-scale string for support/resistance/fib levels."""
-    with localcontext(DECIMAL_CTX):
-        if value == 0:
-            return "0"
+    if value == 0:
+        return "0"
+    ctx_prec = max(DECIMAL_CTX.prec, abs(value.adjusted()) + max(4, precision) + 4)
+    with localcontext(Context(prec=ctx_prec, rounding=ROUND_HALF_EVEN)):
         if abs(value) >= Decimal(1):
             quantum = Decimal(10) ** (-precision)
             return str(value.quantize(quantum, rounding=ROUND_HALF_EVEN))
@@ -106,13 +108,13 @@ def _tail_values(
     ]
 
 
-def _validate_period(name: str, value: Any, *, minimum: int = 1) -> int:
+def _validate_period(
+    name: str, value: Any, *, minimum: int = 1, maximum: int = MAX_INDICATOR_PERIOD
+) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"{name} must be an integer")
-    if value < minimum or value > MAX_INDICATOR_PERIOD:
-        raise ValueError(
-            f"{name} must be between {minimum} and {MAX_INDICATOR_PERIOD}, got {value}"
-        )
+    if value < minimum or value > maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}, got {value}")
     return value
 
 
@@ -333,7 +335,7 @@ def compute_parabolic_sar(
                 sar = min(sar, candles[i - 1].low, candles[i - 2].low)
                 if cur.low < sar:
                     bullish = False
-                    sar = ep
+                    sar = max(ep, cur.high, candles[i - 1].high)
                     ep = cur.low
                     af = step
                 else:
@@ -344,7 +346,7 @@ def compute_parabolic_sar(
                 sar = max(sar, candles[i - 1].high, candles[i - 2].high)
                 if cur.high > sar:
                     bullish = True
-                    sar = ep
+                    sar = min(ep, cur.low, candles[i - 1].low)
                     ep = cur.high
                     af = step
                 else:
@@ -1176,11 +1178,19 @@ def compute_indicators(
             if not series.has_ohlc:
                 results["ichimoku"] = _not_available("close_only_input")
                 continue
-            tenkan = cfg.get("ichimoku_tenkan", 9)
-            kijun = cfg.get("ichimoku_kijun", 26)
-            senkou_b = cfg.get("ichimoku_senkou_b", 52)
-            disp = cfg.get("ichimoku_displacement", 26)
-            req = max(int(tenkan), int(kijun), int(senkou_b))
+            tenkan = _validate_period(
+                "ichimoku_tenkan", cfg.get("ichimoku_tenkan", 9), minimum=1
+            )
+            kijun = _validate_period(
+                "ichimoku_kijun", cfg.get("ichimoku_kijun", 26), minimum=1
+            )
+            senkou_b = _validate_period(
+                "ichimoku_senkou_b", cfg.get("ichimoku_senkou_b", 52), minimum=1
+            )
+            disp = _validate_period(
+                "ichimoku_displacement", cfg.get("ichimoku_displacement", 26), minimum=1
+            )
+            req = max(tenkan, kijun, senkou_b)
             if n < req:
                 _add_insufficient("ichimoku", req)
                 continue
@@ -1193,9 +1203,15 @@ def compute_indicators(
             if not series.has_ohlc:
                 results["stochastic"] = _not_available("close_only_input")
                 continue
-            kp = cfg.get("stoch_k_period", 14)
-            ks = cfg.get("stoch_k_smooth", 3)
-            dp = cfg.get("stoch_d_period", 3)
+            kp = _validate_period(
+                "stoch_k_period", cfg.get("stoch_k_period", 14), minimum=1
+            )
+            ks = _validate_period(
+                "stoch_k_smooth", cfg.get("stoch_k_smooth", 3), minimum=1
+            )
+            dp = _validate_period(
+                "stoch_d_period", cfg.get("stoch_d_period", 3), minimum=1
+            )
             req = kp + ks + dp - 2
             if n < req:
                 _add_insufficient("stochastic", req)
@@ -1217,10 +1233,16 @@ def compute_indicators(
             results["stochastic"] = entry
 
         elif name == "stoch_rsi":
-            rp = cfg.get("rsi_period", 14)
-            sp = cfg.get("stoch_period", 14)
-            ks = cfg.get("stoch_k_smooth", 3)
-            dp = cfg.get("stoch_d_period", 3)
+            rp = _validate_period("rsi_period", cfg.get("rsi_period", 14), minimum=1)
+            sp = _validate_period(
+                "stoch_period", cfg.get("stoch_period", 14), minimum=1
+            )
+            ks = _validate_period(
+                "stoch_k_smooth", cfg.get("stoch_k_smooth", 3), minimum=1
+            )
+            dp = _validate_period(
+                "stoch_d_period", cfg.get("stoch_d_period", 3), minimum=1
+            )
             req = rp + sp + ks + dp - 2
             if n < req:
                 _add_insufficient("stoch_rsi", req)
@@ -1341,12 +1363,16 @@ def compute_indicators(
             if not series.has_ohlc:
                 results["keltner"] = _not_available("close_only_input")
                 continue
-            ep = cfg.get("keltner_ema_period", 20)
-            ap = cfg.get("keltner_atr_period", 14)
+            ep = _validate_period(
+                "keltner_ema_period", cfg.get("keltner_ema_period", 20), minimum=1
+            )
+            ap = _validate_period(
+                "keltner_atr_period", cfg.get("keltner_atr_period", 14), minimum=1
+            )
             mult = to_decimal(
                 cfg.get("keltner_multiplier", 2), field="keltner_multiplier"
             )
-            req = max(int(ep), int(ap) + 1)
+            req = max(ep, ap + 1)
             if n < req:
                 _add_insufficient("keltner", req)
                 continue
@@ -1362,15 +1388,21 @@ def compute_indicators(
             }
 
         elif name == "realized_volatility":
-            period = cfg.get("vol_period", 20)
-            _validate_period("vol_period", period, minimum=2)
+            period = _validate_period(
+                "vol_period", cfg.get("vol_period", 20), minimum=2
+            )
+            ann = _validate_period(
+                "annualization_periods",
+                cfg.get(
+                    "annualization_periods",
+                    _ANNUALIZATION_BY_INTERVAL.get(series.interval.lower(), 252),
+                ),
+                minimum=1,
+                maximum=1_000_000,
+            )
             if n < period + 1:
                 _add_insufficient("realized_volatility", period + 1)
                 continue
-            ann = cfg.get(
-                "annualization_periods",
-                _ANNUALIZATION_BY_INTERVAL.get(series.interval.lower(), 252),
-            )
             s = compute_realized_volatility_series(closes, period, ann)
             assert s[-1] is not None
             entry = {
@@ -1383,8 +1415,13 @@ def compute_indicators(
             results["realized_volatility"] = entry
 
         elif name == "max_drawdown":
-            dd_period = cfg.get("drawdown_period")
-            req = int(dd_period) if dd_period is not None else 2
+            dd_period_raw = cfg.get("drawdown_period")
+            dd_period = (
+                _validate_period("drawdown_period", dd_period_raw, minimum=2)
+                if dd_period_raw is not None
+                else None
+            )
+            req = dd_period if dd_period is not None else 2
             if n < req:
                 _add_insufficient("max_drawdown", req)
                 continue
@@ -1416,8 +1453,13 @@ def compute_indicators(
             if not series.volume_available:
                 results["vwap"] = _not_available("insufficient_volume_data")
                 continue
-            vp = cfg.get("vwap_period")
-            req = int(vp) if vp is not None else 1
+            vp_raw = cfg.get("vwap_period")
+            vp = (
+                _validate_period("vwap_period", vp_raw, minimum=1)
+                if vp_raw is not None
+                else None
+            )
+            req = vp if vp is not None else 1
             if n < req:
                 _add_insufficient("vwap", req)
                 continue
@@ -1437,7 +1479,9 @@ def compute_indicators(
             if not series.volume_available:
                 results["mfi"] = _not_available("insufficient_volume_data")
                 continue
-            period = cfg.get("mfi_period", 14)
+            period = _validate_period(
+                "mfi_period", cfg.get("mfi_period", 14), minimum=1
+            )
             if n < period + 1:
                 _add_insufficient("mfi", period + 1)
                 continue
@@ -1452,7 +1496,9 @@ def compute_indicators(
             if not series.volume_available:
                 results["volume_sma_ratio"] = _not_available("insufficient_volume_data")
                 continue
-            period = cfg.get("vol_sma_period", 20)
+            period = _validate_period(
+                "vol_sma_period", cfg.get("vol_sma_period", 20), minimum=1
+            )
             if n < period:
                 _add_insufficient("volume_sma_ratio", period)
                 continue
@@ -1474,7 +1520,9 @@ def compute_indicators(
             if not series.volume_available:
                 results["cmf"] = _not_available("insufficient_volume_data")
                 continue
-            period = cfg.get("cmf_period", 20)
+            period = _validate_period(
+                "cmf_period", cfg.get("cmf_period", 20), minimum=1
+            )
             if n < period:
                 _add_insufficient("cmf", period)
                 continue
@@ -1502,9 +1550,11 @@ def compute_indicators(
             if not series.has_ohlc:
                 results["support_resistance"] = _not_available("close_only_input")
                 continue
-            lookback = cfg.get("sr_lookback", 100)
-            wing = cfg.get("sr_wing", 3)
-            req = 2 * int(wing) + 1
+            lookback = _validate_period(
+                "sr_lookback", cfg.get("sr_lookback", 100), minimum=7
+            )
+            wing = _validate_period("sr_wing", cfg.get("sr_wing", 3), minimum=1)
+            req = 2 * wing + 1
             if n < req:
                 _add_insufficient("support_resistance", req)
                 continue

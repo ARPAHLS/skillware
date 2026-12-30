@@ -7,7 +7,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN
+from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 import io
 import statistics
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -102,6 +102,14 @@ def to_decimal(value: Any, *, field: str = "number") -> Decimal:
     return dec
 
 
+def _epoch_to_utc_iso(ts_ms: int) -> str:
+    try:
+        dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+    except (OSError, OverflowError, ValueError) as exc:
+        raise ValueError(f"epoch timestamp out of range: {ts_ms}") from exc
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _parse_timestamp_ms(raw: Any) -> Tuple[int, str, bool]:
     """Parse ISO-8601, epoch seconds, or epoch ms -> (ts_ms, canonical_str, date_only)."""
     if isinstance(raw, bool) or raw is None:
@@ -112,8 +120,7 @@ def _parse_timestamp_ms(raw: Any) -> Tuple[int, str, bool]:
         ts_ms = (
             int(num * Decimal(1000)) if abs(num) < Decimal("10000000000") else int(num)
         )
-        dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
-        return ts_ms, dt.strftime("%Y-%m-%dT%H:%M:%SZ"), False
+        return ts_ms, _epoch_to_utc_iso(ts_ms), False
 
     if not isinstance(raw, str):
         raise ValueError(f"unsupported timestamp type {type(raw).__name__}")
@@ -128,8 +135,7 @@ def _parse_timestamp_ms(raw: Any) -> Tuple[int, str, bool]:
         ts_ms = (
             int(num * Decimal(1000)) if abs(num) < Decimal("10000000000") else int(num)
         )
-        dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
-        return ts_ms, dt.strftime("%Y-%m-%dT%H:%M:%SZ"), False
+        return ts_ms, _epoch_to_utc_iso(ts_ms), False
     except (ValueError, InvalidOperation):
         pass
 
@@ -292,43 +298,39 @@ def _extract_raw_input(
             f"Input has {len(candles)} candles; exceeds max_candles={max_candles}.",
         )
 
-    first = candles[0]
-    if isinstance(first, dict):
-        has_ohl = (
-            _has_alias(first, _OPEN_ALIASES)
-            and _has_alias(first, _HIGH_ALIASES)
-            and _has_alias(first, _LOW_ALIASES)
-        )
-        if not has_ohl and _has_alias(first, _CLOSE_ALIASES):
-            return (
-                "close_only_records",
-                list(candles),
-                not _has_alias(first, _TS_ALIASES),
+    for item in candles:
+        if isinstance(item, dict):
+            has_ohl = (
+                _has_alias(item, _OPEN_ALIASES)
+                and _has_alias(item, _HIGH_ALIASES)
+                and _has_alias(item, _LOW_ALIASES)
             )
-        if {"t", "o", "h", "l", "c"}.issubset(
-            {_normalize_key(k) for k in first.keys()}
-        ):
-            return "compact_ohlcv", list(candles), False
-        return "records_ohlcv", list(candles), False
+            if not has_ohl and _has_alias(item, _CLOSE_ALIASES):
+                return (
+                    "close_only_records",
+                    list(candles),
+                    not _has_alias(item, _TS_ALIASES),
+                )
+            if {"t", "o", "h", "l", "c"}.issubset(
+                {_normalize_key(k) for k in item.keys()}
+            ):
+                return "compact_ohlcv", list(candles), False
+            return "records_ohlcv", list(candles), False
 
-    if isinstance(first, (list, tuple)):
-        if len(first) == 5:
-            return "coingecko_ohlc", list(candles), False
-        if len(first) >= 6:
-            return "array_ohlcv", list(candles), False
-        if len(first) == 2:
-            return "close_only_pairs", list(candles), False
-        raise NormalizationError(
-            "unparseable_candles",
-            "Array candle rows must have at least 5 elements [ts, o, h, l, c].",
-        )
+        if isinstance(item, (list, tuple)):
+            if len(item) == 5:
+                return "coingecko_ohlc", list(candles), False
+            if len(item) >= 6:
+                return "array_ohlcv", list(candles), False
+            if len(item) == 2:
+                return "close_only_pairs", list(candles), False
 
-    if isinstance(first, (int, float, Decimal, str)) and not isinstance(first, bool):
-        return "close_only", list(candles), True
+        if isinstance(item, (int, float, Decimal, str)) and not isinstance(item, bool):
+            return "close_only", list(candles), True
 
     raise NormalizationError(
         "unparseable_candles",
-        f"Unsupported candle element type {type(first).__name__}.",
+        "No valid candle element shape found in candles array.",
     )
 
 
@@ -464,11 +466,14 @@ def _parse_single_row(
             if adj <= 0:
                 raise ValueError("adj_close must be positive")
             if cl > 0 and adj != cl:
-                factor = adj / cl
-                op = op * factor
-                hi = hi * factor
-                lo = lo * factor
-                cl = adj
+                with localcontext(DECIMAL_CTX):
+                    factor = adj / cl
+                    op = op * factor
+                    hi = hi * factor
+                    lo = lo * factor
+                    cl = adj
+                    hi = max(hi, op, cl)
+                    lo = min(lo, op, cl)
         else:
             adj_missing = True
 

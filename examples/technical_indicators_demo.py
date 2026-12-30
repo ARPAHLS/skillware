@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Offline runnable demo for finance/technical_indicators.
 
 Demonstrates asset-agnostic OHLCV normalization, indicator calculation,
