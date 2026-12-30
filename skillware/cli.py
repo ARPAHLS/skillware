@@ -30,7 +30,7 @@ from skillware.core.integrity import (
     VerifyReport,
     verify_bundle_fingerprints,
 )
-from skillware.core.matcher import SkillMatcher
+from skillware.core.matcher import SkillMatcher, read_bundled_examples_readme
 from skillware.context import SkillContext
 from skillware.chains import (
     ChainValidationError,
@@ -488,13 +488,7 @@ def _examples_readme_path() -> Optional[Path]:
 
 def _read_bundled_examples_readme() -> Optional[str]:
     """Read the examples index copy shipped inside the installed package."""
-    from importlib import resources
-
-    try:
-        bundled = resources.files("skillware") / "data" / "examples_README.md"
-        return bundled.read_text(encoding="utf-8")
-    except OSError:
-        return None
+    return read_bundled_examples_readme()
 
 
 def _fetch_examples_readme_from_github() -> Optional[str]:
