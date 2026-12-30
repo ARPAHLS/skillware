@@ -30,7 +30,7 @@ Apply every check that matches the change type before requesting review:
 ## Conditionals
 
 - If `manifest.yaml` `requirements` change → run `python scripts/sync_extras.py --check` and commit generated `pyproject.toml` extras if needed
-- If adding/renaming a runnable script under `examples/` → update `examples/README.md`, the skill catalog page, and `docs/usage/agent_loops.md`
+- If adding/renaming a runnable script under `examples/` → update `examples/README.md` (and its copy `skillware/data/examples_README.md`), the skill catalog page, and `docs/usage/agent_loops.md`
 - If changing `skillware/core/` → review framework tests and provider docs under `docs/usage/`
 - If changing public CLI behaviour → update `docs/usage/cli.md` and `skillware/cli.py` help text together
 - **Docs-only PR:** use a dedicated venv with editable install; verify `python -c "import skillware; print(skillware.__file__)"` points at the clone, not global `site-packages` ([TESTING.md — Clone dev setup](../docs/TESTING.md#clone-dev-setup))
@@ -55,7 +55,7 @@ Apply every check that matches the change type before requesting review:
 | :--- | :--- |
 | `skills/*/manifest.yaml` | Bundle tests, issuer rules, `scripts/sync_extras.py`, catalog page |
 | `skills/*/skill.py` output | `card.json`, card UI fixture, catalog output schema, bundle tests |
-| `examples/*.py` | `examples/README.md`, catalog Usage Examples, `agent_loops.md` |
+| `examples/*.py` | `examples/README.md`, `skillware/data/examples_README.md`, catalog Usage Examples, `agent_loops.md` |
 | `skillware/core/loader.py` | All provider adapter docs under `docs/usage/` |
 | New skill category | `CONTRIBUTING.md` category table, `docs/skills/<category>/README.md`, root README category index, `docs/sitemap.md`, `sync_extras.py` output |
 | `ISSUE_RESOLVER.md` | `docs/contributing/issue_resolver_profile.md` if the contract changes |

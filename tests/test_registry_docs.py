@@ -161,6 +161,17 @@ def test_examples_readme_matches_files(
     )
 
 
+def test_bundled_examples_index_matches_source():
+    """The index shipped in the wheel matches examples/README.md."""
+    source = REPO_ROOT / "examples" / "README.md"
+    bundled = REPO_ROOT / "skillware" / "data" / "examples_README.md"
+
+    assert bundled.read_text(encoding="utf-8") == source.read_text(encoding="utf-8"), (
+        "Refresh the packaged copy: "
+        "cp examples/README.md skillware/data/examples_README.md"
+    )
+
+
 def test_agent_loops_reference_all_skills(
     manifested_skills: set[str],
     agent_loops_text: str,

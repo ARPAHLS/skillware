@@ -26,8 +26,6 @@ from skillware.cli import (
 
 import importlib.util
 
-from pathlib import Path
-
 import pytest
 
 from skillware.core.config import clear_config_cache
@@ -892,17 +890,6 @@ def test_examples_readme_path_ignores_unrelated_readmes(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path / "project")
 
     assert _examples_readme_path() is None
-
-
-def test_bundled_examples_index_matches_source():
-    root = Path(__file__).resolve().parent.parent
-    source = root / "examples" / "README.md"
-    bundled = root / "skillware" / "data" / "examples_README.md"
-
-    assert bundled.read_text(encoding="utf-8") == source.read_text(encoding="utf-8"), (
-        "Refresh the packaged copy: "
-        "cp examples/README.md skillware/data/examples_README.md"
-    )
 
 
 def test_main_examples_subcommand_exits_with_cmd_examples_code(monkeypatch):
