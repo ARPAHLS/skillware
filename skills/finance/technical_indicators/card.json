@@ -1,0 +1,61 @@
+{
+    "name": "Technical Indicators",
+    "description": "Deterministic, offline, asset-agnostic OHLCV normalizer, indicator engine, and market regime analyzer.",
+    "issuer": {
+        "name": "Nilkamal Adhikari",
+        "email": "nilkamaladhikari2005@gmail.com",
+        "github": "Nilkamal21"
+    },
+    "icon": "activity",
+    "color": "#2E86AB",
+    "ui_schema": {
+        "type": "card",
+        "fields": [
+            {
+                "key": "status",
+                "label": "Status",
+                "type": "status_badge"
+            },
+            {
+                "key": "symbol",
+                "label": "Symbol"
+            },
+            {
+                "key": "interval",
+                "label": "Interval"
+            },
+            {
+                "key": "candles_used",
+                "label": "Candles Used"
+            },
+            {
+                "key": "as_of",
+                "label": "As Of"
+            },
+            {
+                "key": "last_close",
+                "label": "Last Close"
+            },
+            {
+                "key": "analysis.trend_regime",
+                "label": "Trend Regime"
+            },
+            {
+                "key": "analysis.momentum_regime",
+                "label": "Momentum Regime"
+            },
+            {
+                "key": "analysis.confluence.score",
+                "label": "Confluence Score"
+            },
+            {
+                "key": "analysis.summary",
+                "label": "Summary"
+            },
+            {
+                "key": "disclaimer",
+                "label": "Disclaimer"
+            }
+        ]
+    }
+}

@@ -101,6 +101,7 @@ with unchanged `SkillLoader.load_skill("<category>/<skill_name>")` IDs.
 
 - [Finance hub](skills/finance/README.md)
 - [`finance/ephemeral_wallet`](skills/finance/ephemeral_wallet.md)
+- [`finance/technical_indicators`](skills/finance/technical_indicators.md)
 - [`finance/uk_companies_house_handler`](skills/finance/uk_companies_house_handler.md)
 - [`finance/wallet_screening`](skills/finance/wallet_screening.md)
 

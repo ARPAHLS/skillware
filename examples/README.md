@@ -107,6 +107,7 @@ pip install -e ".[dev,all,agents]"
 | `unit_normalizer_demo.py` | `data_engineering/unit_normalizer` | Local execute | `[data_engineering_unit_normalizer]` | None | Offline batch conversion with declared assumptions and non-blocking errors, compound string parsing (`5 ft 11 in`, `3 1/2 gal`), and table column normalization.
 | `bio_sequence_ops_demo.py` | `bio/sequence_ops` | Local execute | `[bio_sequence_ops]` | None | In-silico biological sequence typing, validation, transcription, translation, revcom, pairwise alignment, and k-mer profiling. |
 | `geo_ip_rotator_demo.py` | `networking/geo_ip_rotator` | Local execute | `[networking_geo_ip_rotator]` | None | Offline geographic egress routing, exit node probing, multi-region comparison, and SSRF containment. |
+| `technical_indicators_demo.py` | `finance/technical_indicators` | Local execute | `[finance_technical_indicators]` | None | Offline asset-agnostic OHLCV normalization, multi-timeframe resampling, indicators, and descriptive regime confluence. |
 
 
 ## Notes
