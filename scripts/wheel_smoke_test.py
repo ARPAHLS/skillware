@@ -186,6 +186,40 @@ def run_wheel_smoke() -> SmokeReport:
     return report
 
 
+def _verify_examples_index(failures: List[str]) -> None:
+    """The installed wheel must list examples without any network access."""
+    import io
+
+    import requests
+    from rich.console import Console
+
+    from skillware import cli
+
+    def _offline(*args, **kwargs):
+        raise requests.ConnectionError("network disabled by wheel smoke test")
+
+    if cli._examples_readme_path() is not None:
+        failures.append("examples index: a checkout README shadows the bundled copy")
+
+    original_get = requests.get
+    requests.get = _offline
+    try:
+        buf = io.StringIO()
+        if cli.cmd_examples(console=Console(file=buf, width=220)) != 0:
+            failures.append("examples index: `skillware examples` failed offline")
+        elif "gmail_handler_demo.py" not in buf.getvalue():
+            failures.append("examples index: indexed script missing from output")
+
+        buf = io.StringIO()
+        cli.cmd_list(show_examples=True, console=Console(file=buf, width=300))
+        if "cannot show example counts" in buf.getvalue():
+            failures.append(
+                "examples index: `skillware list --examples` failed offline"
+            )
+    finally:
+        requests.get = original_get
+
+
 def _isolated_smoke_env() -> None:
     """Avoid project ./skills/ or SKILLWARE_SKILL_PATH shadowing bundled wheel."""
     os.environ.pop("SKILLWARE_SKILL_PATH", None)
@@ -196,6 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     del argv
     _isolated_smoke_env()
     report = run_wheel_smoke()
+    _verify_examples_index(report.failures)
 
     print(f"Wheel smoke: {len(report.skill_ids)} registry skill(s) in bundled wheel")
     print(f"  loaded:   {len(report.loaded)}")

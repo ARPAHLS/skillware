@@ -257,6 +257,17 @@ class SkillMatchResult:
         }
 
 
+def read_bundled_examples_readme() -> Optional[str]:
+    """Read the examples index copy shipped inside the installed package."""
+    from importlib import resources
+
+    try:
+        bundled = resources.files("skillware") / "data" / "examples_README.md"
+        return bundled.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, ModuleNotFoundError, TypeError):
+        return None
+
+
 class SkillMatcher:
     """
     In-memory registry index and relevance matcher.
@@ -769,12 +780,17 @@ class SkillMatcher:
         try:
             repo_root = Path(__file__).resolve().parent.parent.parent
             readme_path = repo_root / "examples" / "README.md"
+            text = ""
             if readme_path.is_file():
-                for line in readme_path.read_text(encoding="utf-8").splitlines():
-                    if line.startswith("| `") and skill_id in line:
-                        script_match = re.search(r"\|\s*`([^`]+)`", line)
-                        if script_match:
-                            examples.append(f"examples/{script_match.group(1)}")
+                text = readme_path.read_text(encoding="utf-8")
+            # Wheel installs have no checkout; ignore unrelated examples READMEs.
+            if "## Runnable Scripts" not in text:
+                text = read_bundled_examples_readme() or ""
+            for line in text.splitlines():
+                if line.startswith("| `") and skill_id in line:
+                    script_match = re.search(r"\|\s*`([^`]+)`", line)
+                    if script_match:
+                        examples.append(f"examples/{script_match.group(1)}")
         except Exception:
             pass
 

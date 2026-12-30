@@ -145,7 +145,7 @@ Editable clone tests (`pytest skills/`, `pytest tests/`) do not prove that a **b
 
 1. Builds a wheel from the PR branch (`python -m build --wheel`).
 2. Creates a fresh virtualenv and `pip install`s the wheel (**base install only** — no `[all]` or per-skill extras).
-3. Runs `scripts/wheel_smoke_test.py`, which checks every bundled skill for required bundle files, manifest/name parity, instructions and card assets, and `SkillLoader.load_skill(..., check_requirements=False)`.
+3. Runs `scripts/wheel_smoke_test.py`, which checks every bundled skill for required bundle files, manifest/name parity, instructions and card assets, and `SkillLoader.load_skill(..., check_requirements=False)`. It also checks that `skillware examples` works with the network disabled.
 
 Skills whose optional runtime deps are not in the base wheel may be **deferred** (packaging verified, import skipped until extras are installed). That is expected; bundle tests in editable mode still cover execute paths with mocked deps.
 

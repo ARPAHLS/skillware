@@ -320,3 +320,25 @@ def test_find_skills_taxonomy_filters(tmp_path):
     assert len(res_tag) >= 1
     res_wrong_tag = matcher.search("email", tag="nonexistent_tag")
     assert len(res_wrong_tag) == 0
+
+
+@pytest.mark.parametrize("foreign_readme", [None, "# Another project's examples\n"])
+def test_inspect_skill_examples_from_bundled_index(
+    tmp_path, monkeypatch, foreign_readme
+):
+    """Wheel installs have no checkout, so inspect() reads the bundled index."""
+    import skillware.core.matcher as matcher_module
+
+    _setup_mock_skills(tmp_path / "skills")
+    site_packages = tmp_path / "site-packages"
+    if foreign_readme:
+        (site_packages / "examples").mkdir(parents=True)
+        (site_packages / "examples" / "README.md").write_text(
+            foreign_readme, encoding="utf-8"
+        )
+    fake_file = site_packages / "skillware" / "core" / "matcher.py"
+    monkeypatch.setattr(matcher_module, "__file__", str(fake_file))
+
+    details = inspect_skill("office/gmail_handler", skills_root=tmp_path / "skills")
+
+    assert "examples/gmail_handler_demo.py" in details["examples"]
