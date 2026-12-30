@@ -21,7 +21,7 @@ Contributors add user-facing entries under `[Unreleased]` in the same PR. Mainta
 
 ### Fixed
 
-- **CLI (`skillware examples`, `skillware list --examples`):** The examples index now ships inside the wheel, so both commands work offline after `pip install skillware`. Lookup order is local `examples/README.md`, then the bundled copy, then GitHub. Unrelated `examples/README.md` files without a `Runnable Scripts` section are now ignored ([#226](https://github.com/ARPAHLS/skillware/issues/226)).
+- **CLI (`skillware examples`, `skillware list --examples`):** The examples index now ships inside the wheel, so both commands work offline after `pip install skillware`. Lookup order is local `examples/README.md`, then the bundled copy, then GitHub. `skillware find --inspect` and `dev_tools/skill_advisor` now list example scripts on wheel installs too. Unrelated `examples/README.md` files without a `Runnable Scripts` section are now ignored ([#226](https://github.com/ARPAHLS/skillware/issues/226)).
 
 ## [0.6.4] - 2026-12-20
 
