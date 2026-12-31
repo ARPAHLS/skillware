@@ -63,6 +63,7 @@ from skillware.cli_addressbook import (
 from skillware.cli_mail import cmd_mail, cmd_mail_submenu
 from skillware.cli_evm import cmd_evm, cmd_evm_dispatch, cmd_evm_submenu
 from skillware.cli_pdf import cmd_pdf_dispatch, cmd_pdf_submenu
+from skillware.cli_audit import cmd_audit_dispatch
 from skillware.cli_theme import THEMES, ThemePalette, active_theme
 from skillware.core.discovery import (
     SKILLWARE_SKILL_PATH_ENV,
@@ -142,6 +143,7 @@ _DOCS_CLI_THEME = f"{_DOCS_CLI}#color-themes"
 _DOCS_CLI_MAIL = f"{_DOCS_CLI}#skillware-mail"
 _DOCS_CLI_EVM = f"{_DOCS_CLI}#skillware-evm"
 _DOCS_CLI_PDF = f"{_DOCS_CLI}#skillware-pdf"
+_DOCS_CLI_AUDIT = f"{_DOCS_CLI}#skillware-audit"
 _DOCS_CLI_ADDRESSBOOK = f"{_DOCS_CLI}#skillware-addressbook"
 
 HELP_GROUPS: List[Tuple[str, List[Tuple[str, str]], str]] = [
@@ -337,6 +339,24 @@ HELP_GROUPS: List[Tuple[str, List[Tuple[str, str]], str]] = [
         _DOCS_CLI_PDF,
     ),
     (
+        "Audit",
+        [
+            (
+                "skillware audit inspect <file> [--table] [--json]",
+                "readable audit events; filters --skill, --action, --status, --tail",
+            ),
+            (
+                "skillware audit verify <file> [--json]",
+                "check the hash chain; exit 0 valid, 1 tampered, 2 unreadable",
+            ),
+            (
+                "skillware audit summary <file> [--json]",
+                "calls, errors, latency, tokens, and cost per skill and action",
+            ),
+        ],
+        _DOCS_CLI_AUDIT,
+    ),
+    (
         "General",
         [
             ("skillware", "interactive menu (splash + numbered options)"),
@@ -378,10 +398,11 @@ _HELP_MENU: List[Tuple[str, str, str, Union[int, str]]] = [
     ("9", "evm", "chains, tokens, and RPC config", 8),
     ("10", "addressbook", "shared contacts, identity, and wallets", 9),
     ("11", "pdf", "PDF form templates, XFA audit, mapping, validation", 10),
-    ("12", "general", "menu, help, version", 11),
-    ("13", "install", "pip install skillware", "install"),
-    ("14", "docs", "full CLI guide online", "docs"),
-    ("15", "interactive", "numbered splash menu", "interactive"),
+    ("12", "audit", "inspect, verify, and summarize audit logs", 11),
+    ("13", "general", "menu, help, version", 12),
+    ("14", "install", "pip install skillware", "install"),
+    ("15", "docs", "full CLI guide online", "docs"),
+    ("16", "interactive", "numbered splash menu", "interactive"),
 ]
 
 _CLI_USAGE_EXAMPLES: Tuple[str, ...] = (
@@ -400,6 +421,7 @@ _CLI_USAGE_EXAMPLES: Tuple[str, ...] = (
     "skillware theme ocean",
     "skillware mail addressbook show",
     "skillware doctor --category compliance",
+    "skillware audit verify logs/skill_audit.jsonl",
 )
 _SPLASH_LOGO_LINES = (
     "  ███████╗██╗  ██╗██╗██╗     ██╗     ██╗    ██╗ █████╗ ██████╗ ███████╗",
@@ -3797,6 +3819,71 @@ def main() -> None:
         "open", help="Open active PDF templates directory in the OS file manager."
     )
 
+    audit_parser = subparsers.add_parser(
+        "audit",
+        help="Read-only review and hash-chain check of SkillContext audit logs.",
+    )
+    audit_sub = audit_parser.add_subparsers(dest="audit_command")
+    audit_inspect = audit_sub.add_parser(
+        "inspect",
+        help="Readable audit events, after checking the whole hash chain.",
+    )
+    audit_inspect.add_argument("path", help="Audit log (.jsonl) to read.")
+    audit_inspect.add_argument(
+        "--skill", default=None, help="Skill id, or part of one (e.g. defi/)."
+    )
+    audit_inspect.add_argument("--action", default=None, help="Exact action name.")
+    audit_inspect.add_argument(
+        "--status", choices=("ok", "error"), default=None, help="Event status."
+    )
+    audit_inspect.add_argument("--trace-id", dest="trace_id", default=None)
+    audit_inspect.add_argument(
+        "--since", default=None, help="ISO-8601 start time (UTC if no offset)."
+    )
+    audit_inspect.add_argument(
+        "--until", default=None, help="ISO-8601 end time (UTC if no offset)."
+    )
+    audit_inspect.add_argument(
+        "--tail", type=int, default=None, help="Show the last N matching events."
+    )
+    audit_inspect.add_argument(
+        "--limit", type=int, default=None, help="Show at most N events."
+    )
+    audit_inspect.add_argument(
+        "--table", action="store_true", help="One row per event instead of cards."
+    )
+    audit_inspect.add_argument(
+        "--json", action="store_true", dest="as_json", help="Emit JSON on stdout."
+    )
+    audit_inspect.add_argument(
+        "--no-verify",
+        action="store_false",
+        dest="verify",
+        help="Skip the hash-chain check (large logs).",
+    )
+    audit_inspect.add_argument(
+        "--raw-hashes",
+        action="store_true",
+        dest="raw_hashes",
+        help="Show full 64-character SHA-256 hashes.",
+    )
+    audit_verify = audit_sub.add_parser(
+        "verify",
+        help="Check the hash chain: exit 0 valid, 1 tampered or malformed, 2 unreadable.",
+    )
+    audit_verify.add_argument("path", help="Audit log (.jsonl) to verify.")
+    audit_verify.add_argument(
+        "--json", action="store_true", dest="as_json", help="Emit JSON on stdout."
+    )
+    audit_summary = audit_sub.add_parser(
+        "summary",
+        help="Calls, errors, latency, tokens, and cost per skill and action.",
+    )
+    audit_summary.add_argument("path", help="Audit log (.jsonl) to summarize.")
+    audit_summary.add_argument(
+        "--json", action="store_true", dest="as_json", help="Emit JSON on stdout."
+    )
+
     args = parser.parse_args()
 
     if args.help and args.command is None:
@@ -4190,6 +4277,29 @@ def main() -> None:
             raise SystemExit(cmd_pdf_dispatch("open"))
         pdf_parser.print_help()
         raise SystemExit(2)
+    elif args.command == "audit":
+        audit_command = getattr(args, "audit_command", None)
+        if audit_command is None:
+            audit_parser.print_help()
+            raise SystemExit(2)
+        raise SystemExit(
+            cmd_audit_dispatch(
+                audit_command,
+                path=args.path,
+                as_json=getattr(args, "as_json", False),
+                skill=getattr(args, "skill", None),
+                action=getattr(args, "action", None),
+                status=getattr(args, "status", None),
+                trace_id=getattr(args, "trace_id", None),
+                since=getattr(args, "since", None),
+                until=getattr(args, "until", None),
+                tail=getattr(args, "tail", None),
+                limit=getattr(args, "limit", None),
+                table=getattr(args, "table", False),
+                verify=getattr(args, "verify", True),
+                raw_hashes=getattr(args, "raw_hashes", False),
+            )
+        )
     else:
         cmd_interactive(parser=parser)
 

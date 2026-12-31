@@ -43,6 +43,7 @@ After installation, the `skillware` command is available directly:
     skillware addressbook list
     skillware evm chains list
     skillware evm tokens list
+    skillware audit verify logs/skill_audit.jsonl
     skillware test
     skillware examples
     skillware --version
@@ -164,10 +165,11 @@ including `skillware config show` and `skillware config open`.
 | `9` / `evm` | chains, tokens, and RPC config |
 | `10` / `addressbook` | shared contacts, identity, and wallets |
 | `11` / `pdf` | PDF form templates, XFA audit, mapping, validation |
-| `12` / `general` | menu, `--help`, `--version` |
-| `13` / `install` | pip install skillware |
-| `14` / `docs` | link to this CLI guide |
-| `15` / `interactive` | numbered splash menu |
+| `12` / `audit` | `audit inspect`, `verify`, `summary` for audit logs |
+| `13` / `general` | menu, `--help`, `--version` |
+| `14` / `install` | pip install skillware |
+| `15` / `docs` | link to this CLI guide |
+| `16` / `interactive` | numbered splash menu |
 
 Brief `--help` topic index matches the table above. Each topic expands to the command groups below when you choose **`7` / `help`** in the interactive menu:
 
@@ -184,6 +186,7 @@ Brief `--help` topic index matches the table above. Each topic expands to the co
 | **[EVM](#skillware-evm)** | `evm`, `evm init`, `evm chains list`, `evm chain add`, `evm tokens list`, `evm token add`, `evm rpc enable`, `evm validate`, `evm open` |
 | **[Addressbook](#skillware-addressbook)** | `addressbook list`, `addressbook show [id] [--unmask] [--json]`, `addressbook add`, `addressbook edit`, `addressbook set-wallet`, `addressbook set-legal-profile`, `addressbook open` |
 | **[PDF](#skillware-pdf)** | `pdf init`, `pdf output-dir`, `pdf import`, `pdf status`, `pdf templates list`, `pdf map-generate`, `pdf inspect`, `pdf map-validate`, `pdf guide`, `pdf open` |
+| **[Audit](#skillware-audit)** | `audit inspect`, `audit verify`, `audit summary` |
 | **[General](#interactive-menu)** | interactive menu, `--help`, `--version` |
 
 ## Commands
@@ -673,6 +676,50 @@ List, inspect, validate, and run **named chains** from merged config (`chains:` 
 
 See [Skill chaining](skill_chaining.md#named-chains-yaml--api).
 
+### skillware audit
+
+Read-only review of the hash-chained JSONL logs that `SkillContext(audit_log_path=...)` writes ([Dispatch audit trail](audit_trail.md)). The commands never write to the log.
+
+    skillware audit verify logs/skill_audit.jsonl
+    skillware audit verify logs/skill_audit.jsonl --json
+    skillware audit inspect logs/skill_audit.jsonl
+    skillware audit inspect logs/skill_audit.jsonl --skill defi/ --status error --tail 20
+    skillware audit inspect logs/skill_audit.jsonl --table
+    skillware audit inspect logs/skill_audit.jsonl --since 2026-12-01T00:00:00Z --json
+    skillware audit summary logs/skill_audit.jsonl
+
+| Subcommand | Description |
+| :--- | :--- |
+| `verify <path>` | Checks every line's `prev_hash` and `event_hash`. On failure, prints the 1-based line number, the reason (`invalid_utf8`, `invalid_json`, `not_object`, `missing_hashes`, `prev_hash_mismatch`, `event_hash_mismatch`), and the expected and actual hash where there is one. |
+| `inspect <path>` | A summary panel (events, chain status, UTC time range, ok/error counts, total `duration_ms` and `estimated_cost_usd`), then one card per event with nested `args` indented and `[REDACTED]` values marked. `#N` is the event's line number, the same number `verify` reports. |
+| `summary <path>` | Calls, ok, errors, average and maximum `duration_ms`, prompt and completion tokens, and estimated USD per `(skill_id, action)`, with totals and chain status. On a terminal narrower than 100 columns each group prints as a short block. |
+
+`inspect` options:
+
+| Option | Effect |
+| :--- | :--- |
+| `--skill <id>` | Events whose `skill_id` contains the text (`defi/evm_tx_handler` or `defi/`) |
+| `--action <name>`, `--status ok\|error`, `--trace-id <id>` | Exact matches |
+| `--since <iso>`, `--until <iso>` | Time window; a trailing `Z` or no offset means UTC |
+| `--tail <N>` | The last N matching events |
+| `--limit <N>` | At most N events (with `--tail`, the first N of that window) |
+| `--table` | One row per event: line, time, skill, action, status, ms, trace, args preview |
+| `--json` | JSON on stdout: `path`, `verification`, `total_events`, `matched_events`, `events` (`{"line", "event"}`), `unreadable_lines` |
+| `--no-verify` | Skip the chain check for a very large log |
+| `--raw-hashes` | Full 64-character hashes instead of `667743a1...f7893` |
+
+Filters only choose what is shown: the chain check always reads the whole file in order. A line that a crashed write left half-written is reported at the bottom, after the events before it.
+
+Exit codes for `verify`, and for `inspect` and `summary` while the chain is checked:
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | The chain is valid (an empty log is valid) |
+| `1` | A line is tampered, out of order, missing, or malformed |
+| `2` | The file is missing or unreadable, or an argument is invalid |
+
+`--json` output is written straight to stdout, with no Rich formatting or line wrapping, so it can go to `jq`. Errors go to stderr.
+
 ### `skillware pdf`
 
 Manage custom PDF form template directories, batch-import forms, audit XFA/schema status, auto-generate YAML schema maps, inspect AcroForm widgets, configure output folders, and validate maps for `office/pdf_form_filler`.
@@ -840,6 +887,7 @@ Commits that touched the `skillware` CLI tool, its subcommands, or its documenta
 
 | Commit | Description | Date | Version | Contributors |
 | :--- | :--- | :--- | :--- | :--- |
+| `TBD` | feat(cli): add read-only `skillware audit` (`inspect`, `verify`, `summary`) and `verify_audit_log_detailed()` ([#523](https://github.com/ARPAHLS/skillware/issues/523)) | 31 Dec 2026 | `Unreleased` | [@abhishek-pandey7](https://github.com/abhishek-pandey7) |
 | [`da60a7d`](https://github.com/ARPAHLS/skillware/commit/da60a7d83880015333460faf7aeba4272f86babb) | feat(integrity): detect `removed` bundles in `doctor --verify` and add optional fail-closed HMAC-SHA256 lockfile signing (`--sign`, `--verify-sig`) (#508) (#534) | 23 Dec 2026 | `Unreleased` | [@rise11hx-cmyk](https://github.com/rise11hx-cmyk) |
 | [`528ab8f`](https://github.com/ARPAHLS/skillware/commit/528ab8f26a66e01b112df446472cd016b707a477) | feat(pdf_form_filler,addressbook): v0.2.3 multi-jurisdiction `legal_profile` autofill and `skillware addressbook set-legal-profile` / `show --unmask` CLI (#408) (#513) | 24 Nov 2026 | `0.6.3` | [@rosspeili](https://github.com/rosspeili) |
 | [`2c6d36c`](https://github.com/ARPAHLS/skillware/commit/2c6d36c4d353f2366b914fe68bfd3763251b11a4) | feat(cli): add `--verify` bundle integrity check to `skillware doctor` (#482) (#493) | 22 Nov 2026 | `0.6.3` | [@rise11hx-cmyk](https://github.com/rise11hx-cmyk) |

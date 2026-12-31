@@ -47,6 +47,7 @@ body:
         - skillware chain (list / show / validate / run / dry-run)
         - skillware theme (interactive / direct)
         - skillware (config -> theme) — interactive theme submenu
+        - skillware audit (inspect / verify / summary)
         - skillware (menu 7 / help) — tiered help
         - skillware --help / --version
         - python -m skillware
