@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "last_updated": "2026-09-09",
+  "last_updated": "2026-12-22",
   "currency": "USD",
-  "notes": "Indicative public list prices for cost estimates only. Not billing-grade. Gemini 3.5 rows sourced from https://ai.google.dev/gemini-api/docs/pricing (Standard tier, Sep 2026).",
+  "notes": "Indicative public list prices for cost estimates only. Not billing-grade. Gemini rows sourced from https://aistudio.google.com/docs/pricing (Standard tier, Dec 2026). gemini-3.5-flash is deprecated and kept for older logs.",
   "models": {
     "gpt-4o": {
       "input_usd_per_1m": 2.5,
@@ -31,6 +31,14 @@
     "gemini-3.5-flash-lite": {
       "input_usd_per_1m": 0.3,
       "output_usd_per_1m": 2.5
+    },
+    "gemini-helium": {
+      "input_usd_per_1m": 1.5,
+      "output_usd_per_1m": 7.5
+    },
+    "gemini-4-neon": {
+      "input_usd_per_1m": 3.0,
+      "output_usd_per_1m": 15.0
     },
     "deepseek-chat": {
       "input_usd_per_1m": 0.27,

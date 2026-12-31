@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 import pytest
 
 from skillware import SkillContext, verify_audit_log
-from skillware.audit import GENESIS_HASH, REDACTED
+from skillware.audit import GENESIS_HASH, REDACTED, estimate_cost_usd
 
 
 def test_zero_overhead_when_audit_disabled() -> None:
@@ -62,6 +62,17 @@ def test_on_dispatch_hook_success_and_error(tmp_path: Path) -> None:
     assert err_ev["error_type"] == "FileNotFoundError"
     assert err_ev["prev_hash"] == ok_ev["event_hash"]
     assert verify_audit_log(log_path) is True
+
+
+@pytest.mark.parametrize(
+    "model, expected_usd",
+    [("gemini-4-neon", 18.0), ("gemini-helium", 9.0), ("gemini-3.5-flash-lite", 2.8)],
+)
+def test_estimate_cost_prices_current_gemini_models(
+    model: str, expected_usd: float
+) -> None:
+    """Gemini 4 Neon / Helium and 3.5 Flash-Lite list prices, 1M input + 1M output (#530)."""
+    assert estimate_cost_usd(model, 1_000_000, 1_000_000) == pytest.approx(expected_usd)
 
 
 def test_verify_audit_log_detects_tampering(tmp_path: Path) -> None:

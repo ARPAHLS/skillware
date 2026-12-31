@@ -169,6 +169,7 @@ print(result)
 ### Gemini
 
 ```python
+import os
 import google.genai as genai
 from google.genai import types
 
@@ -176,6 +177,8 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 
 bundle = SkillLoader.load_skill("creative/bg_remover")
 skill = bundle["class"]()
@@ -187,7 +190,7 @@ tool_name = SkillLoader._sanitize_gemini_tool_name(
 )
 
 response = client.models.generate_content(
-    model="gemini-3.5-flash",
+    model=GEMINI_MODEL,
     contents=(
         "Remove the background from product.png and save the result "
         "as product_no_bg.png."
@@ -203,7 +206,7 @@ for part in response.candidates[0].content.parts:
         result = skill.execute(dict(part.function_call.args))
 
         follow_up = client.models.generate_content(
-            model="gemini-3.5-flash",
+            model=GEMINI_MODEL,
             contents=[
                 "Use this tool result to answer the original request.",
                 {

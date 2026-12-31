@@ -1,8 +1,13 @@
 import json
+import os
 import time
 
 from skillware.core.loader import SkillLoader
 from skillware.core.env import load_env_file
+
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-helium"
 
 
 def main():
@@ -32,7 +37,7 @@ def main():
             "entropy_temperature": 0.9,
             "diversity_prompt": prompt,
             "model_provider": "gemini",
-            "model_name": "gemini-3.5-flash-lite",
+            "model_name": os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
         }
     )
 

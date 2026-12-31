@@ -74,3 +74,21 @@ def test_anthropic_default_model_is_served(mocker, skill):
     )
 
     assert call.call_args.args[2] == "claude-haiku-5-5"
+
+
+def test_gemini_default_model_is_current(mocker, skill):
+    # gemini-3.5-flash is deprecated and routes to another model; the default is Gemini Helium (#530).
+    call = mocker.patch.object(
+        skill, "_call_gemini", return_value='[{"instruction": "x"}]'
+    )
+
+    skill.execute(
+        {
+            "domain": "test domain",
+            "num_samples": 1,
+            "diversity_prompt": "be diverse",
+            "model_provider": "gemini",
+        }
+    )
+
+    assert call.call_args.args[2] == "gemini-helium"

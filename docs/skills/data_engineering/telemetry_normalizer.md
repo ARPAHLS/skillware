@@ -260,13 +260,15 @@ from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 bundle = SkillLoader.load_skill("data_engineering/telemetry_normalizer")
 tool = SkillLoader.to_gemini_tool(bundle)
 skill = bundle["class"]()
 client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
 
 response = client.models.generate_content(
-    model="gemini-2.5-flash",
+    model=GEMINI_MODEL,
     contents="Normalize robot chassis IMU telemetry: accel_z=9.81, gyro_z_dps=180.0.",
     config=genai.types.GenerateContentConfig(tools=[tool]),
 )

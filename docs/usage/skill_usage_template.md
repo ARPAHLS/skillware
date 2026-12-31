@@ -6,6 +6,15 @@ Add **Recommended install:** `pip install "skillware[<category>_<skill>]"` near 
 
 For Gemini sections, ensure the dispatch matches the sanitized tool name (`SkillLoader.tool_name(bundle)` or adapter-derived name; or pass `part.function_call.name` directly into `SkillContext.execute()`) rather than the raw registry ID with slashes. Do not manually wrap the tool output in `types.Tool(function_declarations=[...])`, as `to_gemini_tool()` already returns a `types.Tool` object.
 
+Gemini sections define the model once, right after `load_env_file()`, and pass `model=GEMINI_MODEL` to every `generate_content(...)` or `chats.create(...)` call:
+
+```python
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
+```
+
+Choose the default tier with [Swapping Gemini models](gemini.md#swapping-gemini-models).
+
 Link to [agent_loops.md](agent_loops.md), [skill_chaining.md](skill_chaining.md) (multi-skill hosts), [install_extras.md](install_extras.md), and [README.md](README.md). List skill-specific env vars in an **Environment** table; link to [api_keys.md](api_keys.md) for setup.
 
 Do not duplicate the full API keys guide on skill pages. For authoring `instructions.md` within the skill bundle itself, see [CONTRIBUTING.md (§3 instructions.md)](../../CONTRIBUTING.md#3-instructionsmd-directive) for append-only skill context guidelines.

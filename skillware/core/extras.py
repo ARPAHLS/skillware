@@ -37,7 +37,6 @@ _REQUIREMENT_CORE_ALIASES: Mapping[str, str] = {
 # PyPI distribution names that differ from their import paths (loader presence checks).
 _REQUIREMENT_IMPORT_ALIASES: Mapping[str, str] = {
     "google-genai": "google.genai",
-    "google-generativeai": "google.generativeai",
     "pymupdf": "fitz",
     "beautifulsoup4": "bs4",
     "pyyaml": "yaml",

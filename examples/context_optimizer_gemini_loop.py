@@ -12,6 +12,10 @@ from pathlib import Path
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
 SAMPLE = (
     Path(__file__).resolve().parent.parent
     / "skills"
@@ -67,7 +71,7 @@ def main() -> None:
     print("Excerpt preview:", excerpt[:240].replace("\n", " "), "...")
 
     client = genai.Client()
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     prompt = (
         f"Task: {agent_goal}\n\n"
         "Answer using ONLY the excerpt below. If the excerpt lacks enough detail, say so.\n\n"

@@ -12,6 +12,7 @@ Demo mode (mocked Web3, no live keys):
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -27,9 +28,14 @@ from evm_tx_handler_common import (  # noqa: E402
 from skillware.core.env import load_env_file  # noqa: E402
 from skillware.core.loader import SkillLoader  # noqa: E402
 
+# Swap models in one place: set GEMINI_MODEL (shell or .env) or change this default.
+# Full list: https://aistudio.google.com/docs/models
+DEFAULT_GEMINI_MODEL = "gemini-4-neon"
+
 
 def main() -> None:
     load_env_file()
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
     if demo_mode_enabled():
         print("DEMO MODE: mocked Web3 — no live RPC or signing.\n")
@@ -55,7 +61,7 @@ def main() -> None:
     print(f"User: {user_query}\n")
 
     response = client.models.generate_content(
-        model="gemini-3.5-flash",
+        model=model,
         contents=user_query,
         config=types.GenerateContentConfig(
             tools=[tool],
@@ -80,7 +86,7 @@ def main() -> None:
         print(f"Skill result: {json.dumps(api_result, indent=2)[:2000]}...\n")
 
         response = client.models.generate_content(
-            model="gemini-3.5-flash",
+            model=model,
             contents=[
                 "Use this tool result and continue the trade workflow.",
                 {

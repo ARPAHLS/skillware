@@ -57,6 +57,10 @@ Handle `function_call` parts and `skill.execute()` as in [gemini.md](gemini.md).
 | `VERTEX_GEMINI_MODEL` | Vertex model resource ID |
 | Skill `env_vars` | Separate — see catalog page |
 
+### Swapping models
+
+`VERTEX_GEMINI_MODEL` is the one place to change the model: the client code above reads it for every call. Not every region serves every model, so check that yours serves the one you pick. Pick a tier with [Swapping Gemini models](gemini.md#swapping-gemini-models) and check the [Gemini API Model Cards](https://aistudio.google.com/docs/models).
+
 ## Hosting
 
 Run Skillware on Compute Engine, GKE, or Cloud Run — `pip install skillware`, attach a service account with Vertex access, use ADC. See [enterprise_cloud.md](enterprise_cloud.md).
