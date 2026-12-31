@@ -1,6 +1,6 @@
 # Token OHLCV Feed Instructions
 
-You are equipped with the `finance/token_ohlcv_feed` skill. Use it to fetch **normalized OHLCV candles** for a token or DEX pool. It does acquisition and normalization only; it never computes indicators or gives trading signals.
+Fetches **normalized OHLCV candles** for a token, DEX pool, or CEX pair. It does acquisition and normalization only; it never computes indicators or gives trading signals.
 
 ## When to use
 * The user or a downstream step needs price history for a token, pool, or pair.
@@ -16,7 +16,7 @@ You are equipped with the `finance/token_ohlcv_feed` skill. Use it to fetch **no
 * `coingecko`: `token` only, `4h` only, no volume (`v` is `null`). Choose it explicitly; `auto` never picks it.
 * `binance`: CEX spot pairs, all intervals. The newest candle may still be forming.
 
-## How to interpret (Compliance Officer)
+## How to interpret the output
 1. **`status: ok`**: `candles` are ascending, deduplicated, UTC timestamps, prices as decimal strings. Keep them as strings; do not round-trip through floats.
 2. **`v: null`**: the source has no volume (`coingecko`). Do not treat it as zero volume.
 3. **`complete: false`**: fewer candles than requested, gaps, or dropped rows. Say so before drawing conclusions.

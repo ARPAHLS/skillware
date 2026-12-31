@@ -92,7 +92,7 @@ outputs:
     description: >
       Present on error: invalid_params, unsupported_chain, invalid_address,
       unsupported_interval, rate_limited, unexpected_redirect, timeout,
-      upstream_error, malformed_payload, not_found.
+      upstream_error, malformed_payload, not_found, internal_error.
   source:
     type: string
     description: "Resolved data source."
@@ -128,7 +128,9 @@ outputs:
     description: "Count of missing candle slots between returned candles."
   dropped_rows:
     type: integer
-    description: "Upstream rows discarded as invalid (NaN, inf, negative, malformed)."
+    description: >
+      Upstream rows discarded as invalid (NaN, inf, negative, out-of-range
+      timestamp or magnitude, OHLC values that contradict each other, malformed).
   token:
     type: string
     description: "Lowercase token address when the request used token."

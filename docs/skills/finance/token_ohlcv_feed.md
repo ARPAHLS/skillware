@@ -53,7 +53,8 @@ GeckoTerminal and Binance need no key. Keys are read with `self.credential(...)`
 - **`status: error`**: halt and report `error_code`. On `rate_limited`, back off; do not switch sources silently.
 - **`complete: false`**: fewer candles than requested, gaps, or dropped rows. Say so before concluding anything.
 - **`stale: true`**: the newest candle is more than 2 intervals old.
-- **`gaps_detected`**: missing candle slots (no trades). Never filled or interpolated.
+- **`gaps_detected`**: missing candle slots (no trades) within the returned window. Never filled or interpolated.
+- **`dropped_rows`**: upstream rows discarded as invalid, including OHLC values that contradict each other (for example high below low) and out-of-range timestamps. Rows are never repaired.
 - **Prices are strings**: keep them as decimal strings; tiny prices such as `0.0000001` never use scientific notation.
 - **Chaining (host-side):** `resolve_pool` -> `fetch` -> downstream analysis such as `finance/technical_indicators` once available.
 
@@ -87,18 +88,23 @@ USER_MESSAGE = (
 ### Gemini
 
 ```python
+import os
+
 import google.genai as genai
 from google.genai import types
 from skillware.core.env import load_env_file
 from skillware.core.loader import SkillLoader
 
 load_env_file()
+# Swap models in one place (env var or default). Full list: https://aistudio.google.com/docs/models
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
 bundle = SkillLoader.load_skill("finance/token_ohlcv_feed")
 skill = bundle["class"]()
 client = genai.Client()
 gemini_tool = SkillLoader.to_gemini_tool(bundle)
 response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
+    model=GEMINI_MODEL,
     contents=USER_MESSAGE,
     config=types.GenerateContentConfig(
         tools=[gemini_tool],
@@ -263,12 +269,12 @@ Errors fail closed:
 }
 ```
 
-`error_code` is one of `invalid_params`, `unsupported_chain`, `invalid_address`, `unsupported_interval`, `rate_limited`, `unexpected_redirect`, `timeout`, `upstream_error`, `malformed_payload`, `not_found`.
+`error_code` is one of `invalid_params`, `unsupported_chain`, `invalid_address`, `unsupported_interval`, `rate_limited`, `unexpected_redirect`, `timeout`, `upstream_error`, `malformed_payload`, `not_found`, `internal_error`.
 
 ## Limitations
 
 - Public, unauthenticated endpoints have their own rate limits; no retry or caching is built in.
-- CoinGecko serves `4h` only and has no volume.
+- CoinGecko serves `4h` only, has no volume, and returns at most 180 candles (its `days` parameter only accepts discrete values, so the skill snaps to the smallest 4h bucket of 7, 14, or 30 days that covers `limit`).
 - Binance may block some regions (HTTP 451); this surfaces as `upstream_error`.
 - Out of scope: order-book depth, WebSockets, trade execution, indicators, ML predictions.
 - No live HTTP in CI; assurance uses mocked responses.

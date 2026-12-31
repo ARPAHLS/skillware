@@ -12,7 +12,7 @@ import re
 import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -53,13 +53,20 @@ _COINGECKO_PLATFORMS = {
     "bsc": "binance-smart-chain",
 }
 
-# CoinGecko /coins/{id}/ohlc returns 4h candles for days 3..30 (30m for 1-2
-# days, 4-day candles beyond 30). 4h is the only interval it serves reliably
-# without a paid plan, so every other interval is rejected, never approximated.
+# CoinGecko /coins/{id}/ohlc only accepts days in 1, 7, 14, 30, 90, 180, 365,
+# max (any other value is HTTP 400). Of those, 7, 14 and 30 return 4h candles
+# (1 returns 30m, 90 and above return 4-day candles). 4h is the only interval it
+# serves reliably without a paid plan, so every other interval is rejected,
+# never approximated. (days, maximum 4h candles returned), smallest first.
 _COINGECKO_INTERVALS = {"4h": 14400}
-_COINGECKO_CANDLES_PER_DAY = 6
-_COINGECKO_MIN_DAYS = 3
-_COINGECKO_MAX_DAYS = 30
+_COINGECKO_DAY_BUCKETS = ((7, 42), (14, 84), (30, 180))
+
+# Magnitude guard for upstream numbers: anything outside this decimal exponent
+# range is treated as malformed, so formatting can never build a huge string.
+_MIN_ADJUSTED_EXP = -40
+_MAX_ADJUSTED_EXP = 30
+# Largest epoch second datetime can represent (9999-12-31T23:59:59Z).
+_MAX_EPOCH = 253402300799
 
 # interval -> (seconds, GeckoTerminal timeframe, GeckoTerminal aggregate)
 _INTERVALS = {
@@ -119,7 +126,13 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
             return None
     except (InvalidOperation, ValueError):
         return None
-    return dec if dec.is_finite() else None
+    if not dec.is_finite():
+        return None
+    if dec.is_zero():
+        return Decimal(0)
+    if not _MIN_ADJUSTED_EXP <= dec.adjusted() <= _MAX_ADJUSTED_EXP:
+        return None
+    return dec
 
 
 def _decimal_str(value: Decimal) -> str:
@@ -137,14 +150,21 @@ def _iso_utc(epoch: int) -> str:
 
 
 def _to_epoch(value: Any, scale: int = 1) -> Optional[int]:
-    """Epoch seconds from a timestamp expressed in ``1/scale`` second units."""
+    """Epoch seconds from a timestamp expressed in ``1/scale`` second units.
+
+    Returns None for anything non-positive, non-integral, non-finite, or beyond
+    what ``datetime`` can represent, so a hostile payload can never raise.
+    """
     dec = _to_decimal(value)
     if dec is None or dec <= 0:
         return None
-    secs = dec / scale
-    if secs != secs.to_integral_value():
+    try:
+        secs = dec / scale
+        if secs != secs.to_integral_value() or secs > _MAX_EPOCH:
+            return None
+        return int(secs)
+    except (ArithmeticError, ValueError, OverflowError):
         return None
-    return int(secs)
 
 
 def _normalize_candles(
@@ -154,15 +174,20 @@ def _normalize_candles(
     *,
     ts_scale: int = 1,
     has_volume: bool = True,
+    limit: Optional[int] = None,
 ) -> Tuple[List[Dict[str, Optional[str]]], int, int, bool]:
     """Normalize raw ``[ts, o, h, l, c, v]`` rows.
 
     Returns ``(candles, dropped_rows, gaps_detected, stale)``. Candles are
     ascending by time and deduplicated (first occurrence wins). Rows with a
-    bad timestamp, a non-numeric / non-finite / negative value, or the wrong
-    shape are dropped and counted, never repaired. ``ts_scale`` is the number of
-    timestamp units per second (1000 for millisecond timestamps). With
-    ``has_volume=False`` rows are ``[ts, o, h, l, c]`` and ``v`` is ``None``.
+    bad or out-of-range timestamp, a non-numeric / non-finite / negative value,
+    OHLC values that contradict each other (high below low, open or close, or
+    low above open or close), or the wrong shape are dropped and counted, never
+    repaired. ``ts_scale`` is the number of timestamp units per second (1000 for
+    millisecond timestamps). With ``has_volume=False`` rows are
+    ``[ts, o, h, l, c]`` and ``v`` is ``None``. When ``limit`` is given, only the
+    newest ``limit`` candles are kept and ``gaps_detected`` is computed over
+    that returned window, not over discarded older candles.
     """
     if not isinstance(rows, list):
         raise _FeedError("malformed_payload", "OHLCV rows must be a list.")
@@ -179,11 +204,17 @@ def _normalize_candles(
         if ts is None or any(v is None or v < 0 for v in values):
             dropped += 1
             continue
+        o, h, low, c = values[0], values[1], values[2], values[3]
+        if h < low or h < max(o, c) or low > min(o, c):  # type: ignore[operator]
+            dropped += 1
+            continue
         if ts in by_ts:
             continue
         by_ts[ts] = tuple(values)  # type: ignore[arg-type]
 
     ordered = sorted(by_ts)
+    if limit is not None:
+        ordered = ordered[-limit:]
     candles: List[Dict[str, Optional[str]]] = [
         {
             "t": _iso_utc(ts),
@@ -258,9 +289,11 @@ class TokenOhlcvFeedSkill(BaseSkill):
         params: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        payload = dict(params or {})
-        payload.update(kwargs)
+        if params is not None and not isinstance(params, Mapping):
+            return _error("invalid_params", "params must be a JSON object.")
         try:
+            payload = dict(params or {})
+            payload.update(kwargs)
             self.validate_params(payload)
         except Exception as exc:
             return _error("invalid_params", str(exc))
@@ -278,6 +311,11 @@ class TokenOhlcvFeedSkill(BaseSkill):
             if key:
                 message = message.replace(key, "[redacted]")
             return _error(exc.code, message, exc.source)
+        except Exception as exc:  # fail closed; never leak internals or secrets
+            return _error(
+                "internal_error",
+                f"Unexpected {type(exc).__name__} while processing the request.",
+            )
 
     # -------------------------------------------------------------- routing
 
@@ -286,9 +324,15 @@ class TokenOhlcvFeedSkill(BaseSkill):
         source = str(payload.get("source") or "auto").strip().lower()
         if source not in _SOURCES:
             raise _FeedError("invalid_params", f"Unsupported source {source!r}.")
+        pair = payload.get("pair")
+        if source in ("geckoterminal", "coingecko") and pair:
+            raise _FeedError(
+                "invalid_params",
+                f"pair is only used with binance or auto, not {source}.",
+                source,
+            )
         if source != "auto":
             return source
-        pair = payload.get("pair")
         onchain = bool(
             payload.get("chain") or payload.get("token") or payload.get("pool_address")
         )
@@ -406,7 +450,7 @@ class TokenOhlcvFeedSkill(BaseSkill):
                 "not_found", "No candles returned for this pool.", "geckoterminal"
             )
         candles, dropped, gaps, stale = _normalize_candles(
-            rows, seconds, int(self._clock())
+            rows, seconds, int(self._clock()), limit=limit
         )
         if not candles:
             raise _FeedError(
@@ -414,7 +458,6 @@ class TokenOhlcvFeedSkill(BaseSkill):
                 "Upstream returned no valid candles.",
                 "geckoterminal",
             )
-        candles = candles[-limit:]
 
         meta = body.get("meta") if isinstance(body, dict) else None
         out: Dict[str, Any] = {
@@ -472,13 +515,12 @@ class TokenOhlcvFeedSkill(BaseSkill):
         if isinstance(rows, list):
             rows = [row[:6] if isinstance(row, list) else row for row in rows]
         candles, dropped, gaps, stale = _normalize_candles(
-            rows, seconds, int(self._clock()), ts_scale=1000
+            rows, seconds, int(self._clock()), ts_scale=1000, limit=limit
         )
         if not candles:
             raise _FeedError(
                 "malformed_payload", "Upstream returned no valid candles.", "binance"
             )
-        candles = candles[-limit:]
         return {
             "status": "ok",
             "source": "binance",
@@ -536,15 +578,18 @@ class TokenOhlcvFeedSkill(BaseSkill):
             f"/coins/{platform}/contract/{token}", {}, timeout
         )
         coin_id = coin.get("id") if isinstance(coin, dict) else None
-        if not isinstance(coin_id, str) or not re.match(r"^[a-z0-9._-]+$", coin_id):
+        if not isinstance(coin_id, str) or not re.match(
+            r"^[a-z0-9][a-z0-9._-]*$", coin_id
+        ):
             raise _FeedError(
                 "malformed_payload", "Upstream returned no valid coin id.", "coingecko"
             )
         symbol = coin.get("symbol")
 
-        days = min(
-            _COINGECKO_MAX_DAYS,
-            max(_COINGECKO_MIN_DAYS, -(-limit // _COINGECKO_CANDLES_PER_DAY)),
+        # Smallest valid 4h bucket (7, 14 or 30 days) that covers the limit.
+        days = next(
+            (d for d, max_candles in _COINGECKO_DAY_BUCKETS if limit <= max_candles),
+            _COINGECKO_DAY_BUCKETS[-1][0],
         )
         rows = self._coingecko_request(
             f"/coins/{coin_id}/ohlc", {"vs_currency": "usd", "days": days}, timeout
@@ -559,12 +604,12 @@ class TokenOhlcvFeedSkill(BaseSkill):
             int(self._clock()),
             ts_scale=1000,
             has_volume=False,
+            limit=limit,
         )
         if not candles:
             raise _FeedError(
                 "malformed_payload", "Upstream returned no valid candles.", "coingecko"
             )
-        candles = candles[-limit:]
         return {
             "status": "ok",
             "source": "coingecko",
@@ -572,7 +617,9 @@ class TokenOhlcvFeedSkill(BaseSkill):
             "chain_id": chain_id,
             "token": token,
             "coin_id": coin_id,
-            "pair": f"{str(symbol).upper()}/USD" if symbol else None,
+            "pair": (
+                f"{symbol.upper()}/USD" if isinstance(symbol, str) and symbol else None
+            ),
             "interval": interval,
             "candles_count": len(candles),
             "complete": len(candles) >= limit and gaps == 0 and dropped == 0,
@@ -585,6 +632,12 @@ class TokenOhlcvFeedSkill(BaseSkill):
     # ---------------------------------------------------------- resolve_pool
 
     def _resolve_pool(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if payload.get("pair"):
+            raise _FeedError(
+                "invalid_params",
+                "resolve_pool takes chain and token, not pair.",
+                "geckoterminal",
+            )
         source = self._resolve_source(
             {
                 **payload,
@@ -644,11 +697,20 @@ class TokenOhlcvFeedSkill(BaseSkill):
             liquidity = _to_decimal(attrs.get("reserve_in_usd"))
             if liquidity is None or liquidity < 0:
                 continue
-            volume = _to_decimal((attrs.get("volume_usd") or {}).get("h24"))
-            dex = None
-            rel = (item.get("relationships") or {}).get("dex") or {}
-            if isinstance(rel.get("data"), dict):
-                dex = rel["data"].get("id")
+            volume_info = attrs.get("volume_usd")
+            volume = _to_decimal(
+                volume_info.get("h24") if isinstance(volume_info, dict) else None
+            )
+            if volume is not None and volume < 0:
+                volume = None
+            relationships = item.get("relationships")
+            dex_rel = (
+                relationships.get("dex") if isinstance(relationships, dict) else None
+            )
+            dex_data = dex_rel.get("data") if isinstance(dex_rel, dict) else None
+            dex = dex_data.get("id") if isinstance(dex_data, dict) else None
+            if not isinstance(dex, str):
+                dex = None
             entry = {
                 "pool_address": address,
                 "name": str(attrs.get("name") or ""),
@@ -684,11 +746,25 @@ class TokenOhlcvFeedSkill(BaseSkill):
     def _pair_label(meta: Any) -> Optional[str]:
         if not isinstance(meta, dict):
             return None
-        base = (meta.get("base") or {}).get("symbol")
-        quote = (meta.get("quote") or {}).get("symbol")
-        if base and quote:
+        base_info = meta.get("base")
+        quote_info = meta.get("quote")
+        base = base_info.get("symbol") if isinstance(base_info, dict) else None
+        quote = quote_info.get("symbol") if isinstance(quote_info, dict) else None
+        if isinstance(base, str) and base and isinstance(quote, str) and quote:
             return f"{base}/{quote}"
         return None
+
+    @staticmethod
+    def _binance_code(resp: Any) -> Optional[int]:
+        """Binance error code from a JSON body such as {"code": -1121, ...}."""
+        try:
+            body = json.loads(resp.text)
+        except (ValueError, TypeError):
+            return None
+        code = body.get("code") if isinstance(body, dict) else None
+        if isinstance(code, bool) or not isinstance(code, int):
+            return None
+        return code
 
     def _get_json(
         self,
@@ -731,7 +807,7 @@ class TokenOhlcvFeedSkill(BaseSkill):
             )
         if status == 404:
             raise _FeedError("not_found", "Upstream returned HTTP 404.", source)
-        if status == 400 and source == "binance" and '"code":-1121' in resp.text:
+        if status == 400 and source == "binance" and self._binance_code(resp) == -1121:
             raise _FeedError("not_found", "Unknown trading pair.", source)
         if 300 <= status < 400:
             raise _FeedError(
