@@ -27,7 +27,7 @@ from skillware.core.loader import SkillLoader  # noqa: E402
 HOST_SYSTEM = "You are a bounded enterprise operations agent."
 DEMO_SKILLS = {
     "security/prompt_injection_firewall",
-    "optimization/prompt_rewriter",
+    "optimization/prompt_compressor",
     "monitoring/token_limiter",
     "compliance/tos_evaluator",
     "dev_tools/issue_resolver",
@@ -75,7 +75,7 @@ def main() -> None:
     )
 
     # Model selects sanitized tool name on Turn 1 -> unlock full directive on Turn 2
-    selected_tool = SkillLoader.tool_name("optimization/prompt_rewriter")
+    selected_tool = SkillLoader.tool_name("optimization/prompt_compressor")
     t2_claude = ctx.system_blocks(
         HOST_SYSTEM,
         provider="claude",
@@ -90,8 +90,8 @@ def main() -> None:
     out = ctx.execute(
         selected_tool,
         {
-            "raw_text": "Please summarize this repetitive quarterly compliance policy.",
-            "compression_aggression": "low",
+            "text": "Please summarize this repetitive quarterly compliance policy.",
+            "mode": "lossless",
         },
     )
     t2_fp = ctx.prefix_fingerprint(

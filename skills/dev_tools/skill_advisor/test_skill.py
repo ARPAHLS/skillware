@@ -360,7 +360,7 @@ def test_plan_chain_compound_goal_and_skill_context_handoff(
     fake_chain = SimpleNamespace(
         steps=(
             SimpleNamespace(skill="security/prompt_injection_firewall"),
-            SimpleNamespace(skill="optimization/prompt_rewriter"),
+            SimpleNamespace(skill="optimization/prompt_compressor"),
         )
     )
     advisor = advisor_bundle["class"](
@@ -382,7 +382,7 @@ def test_plan_chain_compound_goal_and_skill_context_handoff(
     skills = plan["skill_context_spec"]["skills"]
     assert skills == [
         "security/prompt_injection_firewall",
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
     ]
     assert plan["matching_named_chains"][0]["name"] == "sanitize_input"
 
@@ -396,10 +396,10 @@ def test_plan_chain_compound_goal_and_skill_context_handoff(
     )
     assert isinstance(scan_out, dict)
     rewrite_out = ctx.execute(
-        "optimization_prompt_rewriter",
+        "optimization_prompt_compressor",
         {
-            "raw_text": "Please summarize the quarterly revenue numbers in a very concise and short way.",
-            "compression_aggression": "low",
+            "text": "Please summarize the quarterly revenue numbers in a very concise and short way.",
+            "mode": "lossless",
         },
     )
     assert isinstance(rewrite_out, dict)

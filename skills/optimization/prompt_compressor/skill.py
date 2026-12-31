@@ -331,9 +331,7 @@ class PromptCompressor(BaseSkill):
     # compress
     def _compress(self, params: Dict[str, Any]) -> Any:
         text = params.get("text", params.get("raw_text", ""))
-        requested_mode = params.get(
-            "mode", params.get("compression_aggression", "balanced")
-        )
+        requested_mode = params.get("mode", params.get("mode", "balanced"))
 
         if not isinstance(requested_mode, str) or not requested_mode.strip():
             return {"status": "error", "error": "mode must be a non-empty string"}

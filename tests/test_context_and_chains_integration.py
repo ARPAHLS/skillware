@@ -182,7 +182,7 @@ def test_context_sanitized_tool_name_dispatch_round_trip():
     assert fw.get("is_safe") is True
     rw = ctx.execute(
         responses_tools[1]["name"],
-        {"raw_text": fw["sanitized_text"], "compression_aggression": "low"},
+        {"text": fw["sanitized_text"], "mode": "lossless"},
     )
     assert "compressed_text" in rw
 
@@ -452,8 +452,8 @@ def test_multiturn_progressive_disclosure_preserves_prefix_and_audits(tmp_path):
     result = ctx.execute(
         selected_tool,
         {
-            "raw_text": "Please summarize this repetitive enterprise security policy.",
-            "compression_aggression": "low",
+            "text": "Please summarize this repetitive enterprise security policy.",
+            "mode": "lossless",
         },
     )
     assert "compressed_text" in result

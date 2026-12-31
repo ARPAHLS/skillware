@@ -200,23 +200,23 @@ async def test_audit_logs_canonical_skill_id_for_sanitized_tool_dispatch(
     events: List[Dict[str, Any]] = []
     log_path = tmp_path / "sanitized_dispatch.jsonl"
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=["optimization/prompt_compressor"],
         on_dispatch=events.append,
         audit_log_path=log_path,
     )
 
     ctx.execute(
-        "optimization_prompt_rewriter",
-        {"raw_text": "Sync sanitized call", "compression_aggression": "low"},
+        "optimization_prompt_compressor",
+        {"text": "Sync sanitized call", "mode": "lossless"},
         audit_meta={"trace_id": "t-sync"},
     )
     await ctx.aexecute(
-        "optimization_prompt_rewriter",
-        {"raw_text": "Async sanitized call", "compression_aggression": "low"},
+        "optimization_prompt_compressor",
+        {"text": "Async sanitized call", "mode": "lossless"},
         audit_meta={"trace_id": "t-async"},
     )
 
     assert len(events) == 2
-    assert all(ev["skill_id"] == "optimization/prompt_rewriter" for ev in events)
+    assert all(ev["skill_id"] == "optimization/prompt_compressor" for ev in events)
     assert all(ev["status"] == "ok" for ev in events)
     assert verify_audit_log(log_path) is True

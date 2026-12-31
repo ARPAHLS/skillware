@@ -30,7 +30,7 @@ from skillware.core.env import load_env_file
 load_env_file()
 
 ctx = SkillContext(
-    skills=["finance/wallet_screening", "optimization/prompt_rewriter"],
+    skills=["finance/wallet_screening", "optimization/prompt_compressor"],
     mode="brief",
 )
 messages = [

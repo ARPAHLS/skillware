@@ -873,12 +873,12 @@ def test_to_prompt_and_ollama_alias():
 def test_to_tool_dispatcher_all_providers():
     bundle = {
         "manifest": {
-            "name": "optimization/prompt_rewriter",
+            "name": "optimization/prompt_compressor",
             "description": "Compress prompts.",
             "parameters": {
                 "type": "object",
-                "properties": {"raw_text": {"type": "string"}},
-                "required": ["raw_text"],
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
             },
         }
     }
@@ -905,7 +905,7 @@ def test_to_tool_dispatcher_all_providers():
 
     pytest.importorskip("google.genai")
     gem = SkillLoader.to_tool(bundle, "gemini")
-    assert gem.function_declarations[0].name == "optimization_prompt_rewriter"
+    assert gem.function_declarations[0].name == "optimization_prompt_compressor"
 
 
 def test_to_gemini_tool_handles_union_types_oneof_and_non_string_enums():

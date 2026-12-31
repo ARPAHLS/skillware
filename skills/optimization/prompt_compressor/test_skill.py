@@ -71,7 +71,7 @@ Keep your answer short and clear."""
 def test_compressor_execution_lossless(skill):
     old_params = {
         "raw_text": _PROMPT,
-        "compression_aggression": "low",
+        "mode": "low",
     }
     new_params = {
         "action": "compress_prompt",
@@ -89,7 +89,7 @@ def test_compressor_execution_lossless(skill):
 def test_compressor_execution_balanced(skill):
     old_params = {
         "raw_text": _PROMPT,
-        "compression_aggression": "medium",
+        "mode": "medium",
     }
     new_params = {
         "action": "compress_prompt",
@@ -107,7 +107,7 @@ def test_compressor_execution_balanced(skill):
 def test_compressor_execution_aggressive(skill):
     old_params = {
         "raw_text": _PROMPT,
-        "compression_aggression": "high",
+        "mode": "high",
     }
     new_params = {
         "action": "compress_prompt",
