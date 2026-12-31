@@ -74,6 +74,7 @@ def test_large_prompt_all_modes(mode):
 
 
 def test_estimate_tokens_handles_literal_special_tokens():
+    pytest.importorskip("tiktoken")
     compressor = get_skill()
     text = "Hello <|endoftext|> world"
     expected = len(compressor.encoding.encode(text, disallowed_special=()))

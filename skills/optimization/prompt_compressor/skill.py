@@ -150,8 +150,8 @@ class PromptCompressor(BaseSkill):
             - error: Error description when validation fails.
     """
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, config=None, credential_fn=None):
+        super().__init__(config=config, credential_fn=credential_fn)
         try:
             import tiktoken
 

@@ -161,7 +161,7 @@ def test_context_all_providers_match_loader():
 
 def test_context_sanitized_tool_name_dispatch_round_trip():
     """Tool names emitted by every provider dispatch directly into ctx.execute()."""
-    ctx = SkillContext(skills=[FIREWALL, REWRITER], mode="brief")
+    ctx = SkillContext(skills=[FIREWALL, COMPRESSOR], mode="brief")
     openai_tools = ctx.tools("openai")
     responses_tools = ctx.tools("openai_responses")
     mcp_tools = ctx.tools("mcp")
@@ -192,6 +192,7 @@ def test_context_ollama_prompt_contains_tool():
     assert ctx.prompt == ctx.ollama_prompt
     prompt = ctx.prompt
     assert COMPRESSOR in prompt or "prompt_compressor" in prompt
+
 
 def test_context_max_skills_cap_emits_warning():
     ctx = SkillContext(max_skills=2)
@@ -421,7 +422,7 @@ def test_multiturn_progressive_disclosure_preserves_prefix_and_audits(tmp_path):
 
     log_path = tmp_path / "cached_loop_audit.jsonl"
     ctx = SkillContext(
-        skills=[FIREWALL, REWRITER],
+        skills=[FIREWALL, COMPRESSOR],
         mode="brief",
         audit_log_path=log_path,
     )
@@ -447,7 +448,7 @@ def test_multiturn_progressive_disclosure_preserves_prefix_and_audits(tmp_path):
         unlocked_skills=[selected_tool],
     )
     assert t2_sys[0] == t1_sys[0]  # Turn 1 Block 0 unchanged
-    assert len(t2_sys) == 2 and "## optimization/prompt_rewriter" in t2_sys[1]["text"]
+    assert len(t2_sys) == 2 and "## optimization/prompt_compressor" in t2_sys[1]["text"]
 
     result = ctx.execute(
         selected_tool,
