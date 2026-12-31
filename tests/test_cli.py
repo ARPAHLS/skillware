@@ -1662,18 +1662,19 @@ def test_cmd_help_brief_and_submenu_mapping():
     from rich.console import Console
     from skillware.cli import HELP_GROUPS, _HELP_MENU, cmd_help
 
-    assert len(_HELP_MENU) == 15
+    assert len(_HELP_MENU) == 16
     slugs = [slug for _, slug, _, _ in _HELP_MENU]
     assert "evm" in slugs
     assert "addressbook" in slugs
     assert "pdf" in slugs
+    assert "audit" in slugs
     assert "general" in slugs
 
     for _key, slug, _summary, target in _HELP_MENU:
         if isinstance(target, int):
             assert 0 <= target < len(HELP_GROUPS)
             group_title = HELP_GROUPS[target][0].lower()
-            if slug in ("evm", "addressbook", "pdf", "general"):
+            if slug in ("evm", "addressbook", "pdf", "audit", "general"):
                 assert slug in group_title
         else:
             assert target in ("install", "docs", "interactive")
@@ -2951,3 +2952,370 @@ def test_main_doctor_sign_and_verify_sig_flags_are_parsed(tmp_path, monkeypatch)
         assert exc.value.code == 0
     finally:
         monkeypatch.setattr(sys, "argv", sys.argv)
+
+
+# --- skillware audit (#523) ---
+
+
+def _audit_log(path):
+    from skillware.audit import AuditDispatcher
+
+    dispatcher = AuditDispatcher(audit_log_path=path)
+    dispatcher.emit(
+        skill_id="defi/evm_tx_handler",
+        params={
+            "action": "simulate",
+            "intent": {"to": "0xabc", "value": 1.5},
+            "api_key": "sk-abcdefghijklmnop",
+        },
+        status="ok",
+        duration_ms=12.5,
+        context_mode="brief",
+        audit_meta={
+            "trace_id": "req-1",
+            "model": "gpt-4o-mini",
+            "prompt_tokens": 1200,
+            "completion_tokens": 350,
+        },
+    )
+    dispatcher.emit(
+        skill_id="defi/evm_tx_handler",
+        params={"action": "send"},
+        status="error",
+        duration_ms=40.0,
+        context_mode="brief",
+        error=ValueError("nonce too low"),
+        audit_meta={"trace_id": "req-2"},
+    )
+    dispatcher.emit(
+        skill_id="optimization/prompt_rewriter",
+        params={"raw_text": "Summarize"},
+        status="ok",
+        duration_ms=3.25,
+        context_mode="directives",
+        audit_meta={"trace_id": "req-3"},
+    )
+    return path
+
+
+def _audit_console(width=120):
+    import io
+
+    from rich.console import Console
+
+    buf = io.StringIO()
+    return Console(file=buf, force_terminal=False, width=width), buf
+
+
+def _edit_line(path, line_number, field, value):
+    import json
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[line_number - 1])
+    record[field] = value
+    lines[line_number - 1] = json.dumps(record)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _only_json(text):
+    import json
+
+    assert "\x1b" not in text
+    return json.loads(text)
+
+
+def test_audit_verify_exit_codes_and_pure_json(tmp_path, capsys):
+    from skillware.cli_audit import cmd_audit_verify
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    assert cmd_audit_verify(log_path, as_json=True) == 0
+    payload = _only_json(capsys.readouterr().out)
+    assert payload["valid"] is True
+    assert (payload["total_events"], payload["verified_events"]) == (3, 3)
+    assert len(payload["tail_hash"]) == 64
+    assert payload["error"] is None
+    assert set(payload) == {
+        "path",
+        "valid",
+        "total_events",
+        "verified_events",
+        "tail_hash",
+        "error",
+    }
+
+    _edit_line(log_path, 2, "status", "ok")
+    assert cmd_audit_verify(log_path, as_json=True) == 1
+    payload = _only_json(capsys.readouterr().out)
+    assert payload["valid"] is False
+    assert payload["error"]["line_number"] == 2
+    assert payload["error"]["reason"] == "event_hash_mismatch"
+
+    assert cmd_audit_verify(tmp_path / "missing.jsonl", as_json=True) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Audit log not found" in captured.err
+    assert cmd_audit_verify(tmp_path) == 2
+
+
+def test_audit_verify_rich_output(tmp_path):
+    from skillware.cli_audit import cmd_audit_verify
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    console, buf = _audit_console()
+    assert cmd_audit_verify(log_path, console=console) == 0
+    assert "VERIFIED  3 events" in buf.getvalue()
+
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    console, buf = _audit_console()
+    assert cmd_audit_verify(empty, console=console) == 0
+    assert "0 events (empty audit log)" in buf.getvalue()
+
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    log_path.write_text(lines[0] + "\n" + lines[2] + "\n", encoding="utf-8")
+    console, buf = _audit_console()
+    assert cmd_audit_verify(log_path, console=console) == 1
+    out = buf.getvalue()
+    assert "TAMPERED  line 2: prev_hash_mismatch" in out
+    assert "expected" in out and "actual" in out
+
+
+def test_audit_inspect_cards_redaction_and_hashes(tmp_path):
+    import json
+
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    console, buf = _audit_console()
+    assert cmd_audit_inspect(log_path, console=console) == 0
+    out = buf.getvalue()
+    assert "VERIFIED" in out
+    assert "2 ok, 1 error" in out
+    for text in ("#1", "#2", "#3", "intent:", "to: 0xabc", "api_key: [REDACTED]"):
+        assert text in out
+    assert "nonce too low" in out
+    first = json.loads(log_path.read_text(encoding="utf-8").splitlines()[0])
+    assert first["event_hash"] not in out
+    assert f"{first['event_hash'][:8]}...{first['event_hash'][-5:]}" in out
+
+    console, buf = _audit_console(width=200)
+    assert cmd_audit_inspect(log_path, raw_hashes=True, console=console) == 0
+    assert first["event_hash"] in buf.getvalue()
+
+
+def test_audit_inspect_filters_tail_limit_and_json(tmp_path, capsys):
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+
+    def lines_shown(**filters):
+        assert cmd_audit_inspect(log_path, as_json=True, **filters) == 0
+        payload = _only_json(capsys.readouterr().out)
+        assert payload["verification"]["status"] == "verified"
+        assert payload["total_events"] == 3
+        return payload["matched_events"], [e["line"] for e in payload["events"]]
+
+    assert lines_shown() == (3, [1, 2, 3])
+    assert lines_shown(skill="defi/") == (2, [1, 2])
+    assert lines_shown(skill="defi/evm_tx_handler", action="send") == (1, [2])
+    assert lines_shown(status="error") == (1, [2])
+    assert lines_shown(trace_id="req-3") == (1, [3])
+    assert lines_shown(tail=2) == (3, [2, 3])
+    assert lines_shown(limit=1) == (3, [1])
+    assert lines_shown(tail=2, limit=1) == (3, [2])
+    assert lines_shown(since="2000-01-01T00:00:00Z") == (3, [1, 2, 3])
+    assert lines_shown(until="2000-01-01") == (0, [])
+    assert lines_shown(since="2999-01-01T00:00:00+02:00") == (0, [])
+
+
+def test_audit_inspect_table_and_notes(tmp_path):
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    console, buf = _audit_console(width=160)
+    assert cmd_audit_inspect(log_path, table=True, tail=2, console=console) == 0
+    out = buf.getvalue()
+    assert "Args preview" in out
+    assert "optimization/prompt_rewriter" in out
+    assert "Showing 2 of 3 matching events" in out
+
+    console, buf = _audit_console()
+    assert cmd_audit_inspect(log_path, status="ok", skill="nope", console=console) == 0
+    assert "No events match the filters." in buf.getvalue()
+
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    console, buf = _audit_console()
+    assert cmd_audit_inspect(empty, console=console) == 0
+    assert "0 events (empty audit log)" in buf.getvalue()
+
+
+def test_audit_inspect_flags_a_crashed_write(tmp_path):
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    text = log_path.read_text(encoding="utf-8")
+    log_path.write_text(text[: len(text) - 30], encoding="utf-8")
+
+    console, buf = _audit_console()
+    assert cmd_audit_inspect(log_path, console=console) == 1
+    out = buf.getvalue()
+    assert "#1" in out and "#2" in out and "#3" not in out
+    assert "TAMPERED (line 3: invalid_json)" in out
+    assert "Chain check failed at line 3 (invalid_json)" in out
+
+    console, buf = _audit_console()
+    assert cmd_audit_inspect(log_path, verify=False, console=console) == 0
+    out = buf.getvalue()
+    assert "SKIPPED (--no-verify)" in out
+    assert "Skipped unreadable line 3 (invalid_json)" in out
+
+
+def test_audit_inspect_checks_the_whole_chain_whatever_the_filters(tmp_path):
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    _edit_line(log_path, 1, "duration_ms", 1.0)
+    console, buf = _audit_console()
+    code = cmd_audit_inspect(
+        log_path, skill="optimization/", table=True, console=console
+    )
+    assert code == 1
+    assert "TAMPERED (line 1: event_hash_mismatch)" in buf.getvalue()
+
+
+def test_audit_inspect_bad_arguments_exit_2(tmp_path, capsys):
+    from skillware.cli_audit import cmd_audit_inspect
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    assert cmd_audit_inspect(log_path, since="yesterday") == 2
+    assert "Invalid --since/--until timestamp" in capsys.readouterr().err
+    assert cmd_audit_inspect(log_path, tail=0) == 2
+    assert cmd_audit_inspect(log_path, limit=-1) == 2
+    assert cmd_audit_inspect(log_path, status="broken") == 2
+    assert cmd_audit_inspect(tmp_path / "missing.jsonl") == 2
+
+
+def test_audit_summary_groups_totals_and_layouts(tmp_path, capsys):
+    from skillware.cli_audit import cmd_audit_summary
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    assert cmd_audit_summary(log_path, as_json=True) == 0
+    payload = _only_json(capsys.readouterr().out)
+    groups = {(g["skill_id"], g["action"]): g for g in payload["groups"]}
+    assert set(groups) == {
+        ("defi/evm_tx_handler", "send"),
+        ("defi/evm_tx_handler", "simulate"),
+        ("optimization/prompt_rewriter", "execute"),
+    }
+    send = groups[("defi/evm_tx_handler", "send")]
+    assert (send["calls"], send["ok"], send["errors"]) == (1, 0, 1)
+    assert send["estimated_cost_usd"] is None
+    totals = payload["totals"]
+    assert (totals["calls"], totals["ok"], totals["errors"]) == (3, 2, 1)
+    assert totals["max_duration_ms"] == 40.0
+    assert (totals["prompt_tokens"], totals["completion_tokens"]) == (1200, 350)
+    assert totals["estimated_cost_usd"] == pytest.approx(0.00039)
+    assert payload["verification"]["status"] == "verified"
+
+    console, buf = _audit_console(width=140)
+    assert cmd_audit_summary(log_path, console=console) == 0
+    out = buf.getvalue()
+    assert "Completion" in out and "Total" in out and "VERIFIED" in out
+
+    console, buf = _audit_console(width=60)
+    assert cmd_audit_summary(log_path, console=console) == 0
+    out = buf.getvalue()
+    assert "prompt tokens 1,200" in out and "est. USD 0.00039" in out
+
+    _edit_line(log_path, 3, "status", "error")
+    console, buf = _audit_console()
+    assert cmd_audit_summary(log_path, console=console) == 1
+    assert "TAMPERED (line 3: event_hash_mismatch)" in buf.getvalue()
+
+
+def test_audit_commands_never_modify_the_log(tmp_path, capsys):
+    from skillware.cli_audit import (
+        cmd_audit_inspect,
+        cmd_audit_summary,
+        cmd_audit_verify,
+    )
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    before = (log_path.read_bytes(), log_path.stat().st_mtime_ns)
+    console, _buf = _audit_console()
+    cmd_audit_verify(log_path, console=console)
+    cmd_audit_inspect(log_path, console=console)
+    cmd_audit_inspect(log_path, table=True, as_json=True)
+    cmd_audit_summary(log_path, console=console)
+    capsys.readouterr()
+    assert (log_path.read_bytes(), log_path.stat().st_mtime_ns) == before
+
+
+@pytest.mark.parametrize("theme_name", ["pastel", "ocean", "mono"])
+def test_audit_commands_use_active_theme(
+    theme_name, isolated_theme_environment, tmp_path
+):
+    import skillware.cli_audit as cli_audit
+    from skillware.cli_theme import THEMES
+    from skillware.core.config import save_global_presentation_theme
+
+    save_global_presentation_theme(theme_name)
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+    console, buf = _audit_console()
+    assert cli_audit.cmd_audit_inspect(log_path, console=console) == 0
+
+    palette = THEMES[theme_name]
+    assert cli_audit.TABLE_STYLE == palette.heading_style
+    assert cli_audit.ID_STYLE == palette.id_style
+    assert cli_audit.BORDER_STYLE == palette.border_style
+    assert cli_audit.ERROR_STYLE == f"bold {palette.error_color}"
+    assert "VERIFIED" in buf.getvalue()
+
+
+def test_main_audit_subcommands(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from skillware.cli import main
+
+    log_path = _audit_log(tmp_path / "audit.jsonl")
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["skillware", *argv])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        return exc.value.code
+
+    assert run("audit", "verify", str(log_path), "--json") == 0
+    assert _only_json(capsys.readouterr().out)["valid"] is True
+    assert run("audit", "summary", str(log_path), "--json") == 0
+    assert _only_json(capsys.readouterr().out)["totals"]["calls"] == 3
+    assert (
+        run(
+            "audit",
+            "inspect",
+            str(log_path),
+            "--skill",
+            "defi/",
+            "--status",
+            "error",
+            "--no-verify",
+            "--json",
+        )
+        == 0
+    )
+    payload = _only_json(capsys.readouterr().out)
+    assert payload["verification"] == {"status": "skipped"}
+    assert [e["line"] for e in payload["events"]] == [2]
+    assert run("audit", "verify", str(tmp_path / "missing.jsonl")) == 2
+    assert run("audit") == 2
+    assert run("audit", "inspect", str(log_path), "--status", "bogus") == 2
+    assert run("audit", "inspect", str(log_path), "--tail", "x") == 2
+    capsys.readouterr()
+
+
+def test_help_includes_audit_group():
+    from skillware.cli import HELP_GROUPS
+
+    titles = [title for title, _commands, _doc in HELP_GROUPS]
+    assert "Audit" in titles
