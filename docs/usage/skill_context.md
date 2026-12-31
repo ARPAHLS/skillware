@@ -122,7 +122,7 @@ sys_t2 = ctx.system_blocks(
     provider="claude",
     cache=True,
     cache_ttl="1h",
-    unlocked_skills=["optimization_prompt_rewriter"],  # canonical ID or sanitized tool name
+    unlocked_skills=["optimization_prompt_compressor"],  # canonical ID or sanitized tool name
     cache_unlocked=False,  # set True on long loops (uses 1 extra breakpoint -> 3/4 total)
 )
 assert sys_t2[0] == sys_t1[0]  # 100% cache hit on Block 0
@@ -277,7 +277,7 @@ Preview the exact assembled context from the terminal:
 ```bash
 skillware context show
 skillware context show --categories security,compliance --roots project --mode brief
-skillware context show --skill optimization/prompt_rewriter --mode directives --export ctx.md
+skillware context show --skill optimization/prompt_compressor --mode directives --export ctx.md
 ```
 
 ---

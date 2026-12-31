@@ -74,8 +74,8 @@
           "step_index": 2,
           "sub_intent": "compress bloated prompt",
           "matched": true,
-          "selected_skill": "optimization/prompt_rewriter",
-          "tool_name": "optimization_prompt_rewriter",
+          "selected_skill": "optimization/prompt_compressor",
+          "tool_name": "optimization_prompt_compressor",
           "confidence_pct": 95,
           "readiness": "ready",
           "is_ready": true,
@@ -91,24 +91,24 @@
           "name": "sanitize_input",
           "skills": [
             "security/prompt_injection_firewall",
-            "optimization/prompt_rewriter"
+            "optimization/prompt_compressor"
           ],
           "step_count": 2,
-          "match_reason": "shares skill(s): security/prompt_injection_firewall, optimization/prompt_rewriter"
+          "match_reason": "shares skill(s): security/prompt_injection_firewall, optimization/prompt_compressor"
         }
       ],
       "recommended_context_skills": [
         "security/prompt_injection_firewall",
-        "optimization/prompt_rewriter"
+        "optimization/prompt_compressor"
       ],
       "skill_context_spec": {
         "skills": [
           "security/prompt_injection_firewall",
-          "optimization/prompt_rewriter"
+          "optimization/prompt_compressor"
         ],
         "tool_names": [
           "security_prompt_injection_firewall",
-          "optimization_prompt_rewriter"
+          "optimization_prompt_compressor"
         ],
         "recommended_mode": "full",
         "all_ready": true,
@@ -117,7 +117,7 @@
         "requires_operator_confirmation": false,
         "requires_hardware_opt_in": false
       },
-      "agent_hint": "Resolved 2/2 step(s) into 2 unique skill(s): security/prompt_injection_firewall, optimization/prompt_rewriter."
+      "agent_hint": "Resolved 2/2 step(s) into 2 unique skill(s): security/prompt_injection_firewall, optimization/prompt_compressor."
     },
     {
       "status": "ready",

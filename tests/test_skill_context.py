@@ -7,17 +7,17 @@ from skillware.core.loader import SkillLoader
 
 
 def test_skill_context_single_skill():
-    ctx = SkillContext(skill="optimization/prompt_rewriter")
-    assert ctx.skill_ids == ["optimization/prompt_rewriter"]
+    ctx = SkillContext(skill="optimization/prompt_compressor")
+    assert ctx.skill_ids == ["optimization/prompt_compressor"]
     system = ctx.merge_system("Host prompt")
     assert "Host prompt" in system
-    assert "prompt_rewriter" in system.lower() or "optimization" in system
+    assert "prompt_compressor" in system.lower() or "optimization" in system
 
 
 def test_skill_context_tools_openai_matches_loader():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="brief")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="brief")
     bundle = SkillLoader.load_skill(
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         execute_module=False,
     )
     expected = SkillLoader.to_openai_tool(bundle)
@@ -27,9 +27,9 @@ def test_skill_context_tools_openai_matches_loader():
 
 
 def test_skill_context_tools_bedrock_matches_loader():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="brief")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="brief")
     bundle = SkillLoader.load_skill(
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         execute_module=False,
     )
     expected = SkillLoader.to_bedrock_tool(bundle)
@@ -39,7 +39,7 @@ def test_skill_context_tools_bedrock_matches_loader():
 
 
 def test_skill_context_tools_unknown_provider():
-    ctx = SkillContext(skill="optimization/prompt_rewriter")
+    ctx = SkillContext(skill="optimization/prompt_compressor")
     with pytest.raises(
         ValueError,
         match=(
@@ -56,9 +56,9 @@ def test_skill_context_tools_unknown_provider():
 
 
 def test_skill_context_wire_schema_providers_and_prompt():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="brief")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="brief")
     bundle = SkillLoader.load_skill(
-        "optimization/prompt_rewriter", execute_module=False
+        "optimization/prompt_compressor", execute_module=False
     )
 
     assert ctx.tools("ollama") == ctx.tools("openai")
@@ -70,34 +70,34 @@ def test_skill_context_wire_schema_providers_and_prompt():
     ]
     assert ctx.tools("mcp") == [SkillLoader.to_mcp_tool(bundle)]
     assert ctx.prompt == ctx.ollama_prompt
-    assert "optimization/prompt_rewriter" in ctx.prompt
+    assert "optimization/prompt_compressor" in ctx.prompt
 
 
 def test_skill_context_auto_healing_tool_name_resolution():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="brief")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="brief")
     # Lazy loading intact before prepare/execute
-    assert ctx._bundles["optimization/prompt_rewriter"]["class"] is None
+    assert ctx._bundles["optimization/prompt_compressor"]["class"] is None
     assert (
-        ctx.resolve_skill_id("optimization_prompt_rewriter")
-        == "optimization/prompt_rewriter"
+        ctx.resolve_skill_id("optimization_prompt_compressor")
+        == "optimization/prompt_compressor"
     )
     assert (
-        ctx.resolve_skill_id("optimization/prompt_rewriter")
-        == "optimization/prompt_rewriter"
+        ctx.resolve_skill_id("optimization/prompt_compressor")
+        == "optimization/prompt_compressor"
     )
     # brief() resolves sanitized name without executing skill.py
-    brief_line = ctx.brief("optimization_prompt_rewriter")
-    assert "prompt_rewriter" in brief_line
-    assert ctx._bundles["optimization/prompt_rewriter"]["class"] is None
+    brief_line = ctx.brief("optimization_prompt_compressor")
+    assert "prompt_compressor" in brief_line
+    assert ctx._bundles["optimization/prompt_compressor"]["class"] is None
 
     # prepare() and execute() accept sanitized tool_call.name directly
-    prep = ctx.prepare("optimization_prompt_rewriter")
-    assert prep.skill_id == "optimization/prompt_rewriter"
+    prep = ctx.prepare("optimization_prompt_compressor")
+    assert prep.skill_id == "optimization/prompt_compressor"
     out = ctx.execute(
-        "optimization_prompt_rewriter",
+        "optimization_prompt_compressor",
         {
-            "raw_text": "Please summarize this long repetitive prompt about compliance.",
-            "compression_aggression": "low",
+            "text": "Please summarize this long repetitive prompt about compliance.",
+            "mode": "lossless",
         },
     )
     assert "compressed_text" in out
@@ -105,12 +105,12 @@ def test_skill_context_auto_healing_tool_name_resolution():
 
 @pytest.mark.asyncio
 async def test_skill_context_aexecute_auto_healing_tool_name():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="brief")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="brief")
     out = await ctx.aexecute(
-        "optimization_prompt_rewriter",
+        "optimization_prompt_compressor",
         {
-            "raw_text": "Please summarize this async prompt.",
-            "compression_aggression": "low",
+            "text": "Please summarize this async prompt.",
+            "mode": "lossless",
         },
     )
     assert "compressed_text" in out
@@ -119,16 +119,16 @@ async def test_skill_context_aexecute_auto_healing_tool_name():
 def test_skill_context_unloaded_sanitized_name_stays_scoped():
     ctx = SkillContext(skills=["monitoring/token_limiter"], mode="brief")
     with pytest.raises(FileNotFoundError):
-        ctx.execute("optimization_prompt_rewriter", {"raw_text": "hi"})
+        ctx.execute("optimization_prompt_compressor", {"text": "hi"})
 
 
 def test_skill_context_dynamic_prepare_registers_tool_name():
     ctx = SkillContext(skills=["monitoring/token_limiter"], mode="brief")
-    prep = ctx.prepare("optimization/prompt_rewriter")
-    assert prep.skill_id == "optimization/prompt_rewriter"
+    prep = ctx.prepare("optimization/prompt_compressor")
+    assert prep.skill_id == "optimization/prompt_compressor"
     assert (
-        ctx.resolve_skill_id("optimization_prompt_rewriter")
-        == "optimization/prompt_rewriter"
+        ctx.resolve_skill_id("optimization_prompt_compressor")
+        == "optimization/prompt_compressor"
     )
 
 
@@ -172,23 +172,23 @@ def test_skill_context_tool_name_collision_fails_closed(tmp_path, monkeypatch):
 
 
 def test_skill_context_prepare_and_execute():
-    ctx = SkillContext(skill="optimization/prompt_rewriter")
-    prep = ctx.prepare("optimization/prompt_rewriter")
+    ctx = SkillContext(skill="optimization/prompt_compressor")
+    prep = ctx.prepare("optimization/prompt_compressor")
     assert prep.directive
     out = ctx.execute(
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         {
-            "raw_text": "Please summarize this long repetitive prompt about compliance.",
-            "compression_aggression": "low",
+            "text": "Please summarize this long repetitive prompt about compliance.",
+            "mode": "lossless",
         },
     )
     assert "compressed_text" in out
 
 
 def test_skill_context_directives_mode_includes_instructions():
-    ctx = SkillContext(skill="optimization/prompt_rewriter", mode="directives")
+    ctx = SkillContext(skill="optimization/prompt_compressor", mode="directives")
     merged = ctx.merge_system("")
-    prep = ctx.prepare("optimization/prompt_rewriter")
+    prep = ctx.prepare("optimization/prompt_compressor")
     assert prep.directive.strip()[:40] in merged
 
 
@@ -200,16 +200,16 @@ def test_skill_context_filter_allowed_shapes():
     )
     assert ctx_atomic.skill_ids == ["creative/bg_remover"]
 
-    # Only middleware skills: should include prompt_rewriter, exclude wallet_screening
+    # Only middleware skills: should include prompt_compressor, exclude wallet_screening
     ctx_middleware = SkillContext(
-        skills=["optimization/prompt_rewriter", "finance/wallet_screening"],
+        skills=["optimization/prompt_compressor", "finance/wallet_screening"],
         allowed_shapes=["middleware"],
     )
-    assert ctx_middleware.skill_ids == ["optimization/prompt_rewriter"]
+    assert ctx_middleware.skill_ids == ["optimization/prompt_compressor"]
 
-    # Only workflow skills: should include wallet_screening, exclude prompt_rewriter
+    # Only workflow skills: should include wallet_screening, exclude prompt_compressor
     ctx_workflow = SkillContext(
-        skills=["optimization/prompt_rewriter", "finance/wallet_screening"],
+        skills=["optimization/prompt_compressor", "finance/wallet_screening"],
         allowed_shapes=["workflow"],
     )
     assert ctx_workflow.skill_ids == ["finance/wallet_screening"]
@@ -218,14 +218,14 @@ def test_skill_context_filter_allowed_shapes():
 def test_skill_context_filter_tags():
     # Tag 'aml' should match finance/wallet_screening
     ctx_aml = SkillContext(
-        skills=["optimization/prompt_rewriter", "finance/wallet_screening"],
+        skills=["optimization/prompt_compressor", "finance/wallet_screening"],
         tags=["aml"],
     )
     assert ctx_aml.skill_ids == ["finance/wallet_screening"]
 
     # Unknown tag matches nothing
     ctx_none = SkillContext(
-        skills=["optimization/prompt_rewriter", "finance/wallet_screening"],
+        skills=["optimization/prompt_compressor", "finance/wallet_screening"],
         tags=["nonexistent_xyz_tag"],
     )
     assert ctx_none.skill_ids == []
@@ -233,15 +233,15 @@ def test_skill_context_filter_tags():
 
 def test_skill_context_filter_allowed_targets():
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=["optimization/prompt_compressor"],
         allowed_targets=["software"],
     )
-    assert ctx.skill_ids == ["optimization/prompt_rewriter"]
+    assert ctx.skill_ids == ["optimization/prompt_compressor"]
 
 
 def test_skill_context_brief_taxonomy_badge():
-    ctx = SkillContext(skill="optimization/prompt_rewriter")
-    line = ctx.brief("optimization/prompt_rewriter")
+    ctx = SkillContext(skill="optimization/prompt_compressor")
+    line = ctx.brief("optimization/prompt_compressor")
     assert "[core:middleware:software]" in line
 
 
@@ -314,7 +314,7 @@ def test_skill_context_deterministic_skill_ordering():
     import json
 
     ordered = [
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         "monitoring/token_limiter",
         "security/prompt_injection_firewall",
     ]
@@ -324,13 +324,13 @@ def test_skill_context_deterministic_skill_ordering():
     # Duplicates in ordered sequence are deduplicated preserving first-seen order
     ctx_dedup = SkillContext(
         skills=[
-            "optimization/prompt_rewriter",
+            "optimization/prompt_compressor",
             "monitoring/token_limiter",
-            "optimization/prompt_rewriter",
+            "optimization/prompt_compressor",
         ]
     )
     assert ctx_dedup.skill_ids == [
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         "monitoring/token_limiter",
     ]
 
@@ -345,8 +345,8 @@ def test_skill_context_deterministic_skill_ordering():
     ) == ctx_fset.prefix_fingerprint("Host", provider="openai")
 
     # Bare string passed to skills= is treated as one ID, not iterated as chars
-    ctx_str = SkillContext(skills="optimization/prompt_rewriter")
-    assert ctx_str.skill_ids == ["optimization/prompt_rewriter"]
+    ctx_str = SkillContext(skills="optimization/prompt_compressor")
+    assert ctx_str.skill_ids == ["optimization/prompt_compressor"]
 
 
 def test_skill_context_tools_claude_single_breakpoint_across_many_skills():
@@ -355,7 +355,7 @@ def test_skill_context_tools_claude_single_breakpoint_across_many_skills():
         "dev_tools/issue_resolver",
         "finance/wallet_screening",
         "monitoring/token_limiter",
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         "security/prompt_injection_firewall",
     ]
     ctx = SkillContext(skills=skills, check_requirements=False)
@@ -383,7 +383,7 @@ def test_skill_context_tools_bedrock_and_uniform_provider_cache_noop():
         "dev_tools/issue_resolver",
         "finance/wallet_screening",
         "monitoring/token_limiter",
-        "optimization/prompt_rewriter",
+        "optimization/prompt_compressor",
         "security/prompt_injection_firewall",
     ]
     ctx = SkillContext(skills=skills, check_requirements=False)
@@ -425,7 +425,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
     ctx = SkillContext(
         skills=[
             "security/prompt_injection_firewall",
-            "optimization/prompt_rewriter",
+            "optimization/prompt_compressor",
         ],
         mode="brief",
     )
@@ -443,16 +443,16 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
         provider="claude",
         cache=True,
         unlocked_skills=[
-            "optimization_prompt_rewriter",
-            "optimization/prompt_rewriter",
+            "optimization_prompt_compressor",
+            "optimization/prompt_compressor",
         ],
     )
     assert len(t2_claude) == 2
     assert t2_claude[0] == t1_claude[0]  # 100% cache hit on Block 0
     assert "cache_control" not in t2_claude[1]
-    assert t2_claude[1]["text"].count("## optimization/prompt_rewriter") == 1
+    assert t2_claude[1]["text"].count("## optimization/prompt_compressor") == 1
     # Lazy loading preserved: skill.py still not imported
-    assert ctx._bundles["optimization/prompt_rewriter"]["class"] is None
+    assert ctx._bundles["optimization/prompt_compressor"]["class"] is None
 
     # Optional cache_unlocked=True adds a 2nd breakpoint on Block 1
     t2_claude_both = ctx.system_blocks(
@@ -460,7 +460,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
         provider="claude",
         cache=True,
         cache_ttl="1h",
-        unlocked_skills=["optimization_prompt_rewriter"],
+        unlocked_skills=["optimization_prompt_compressor"],
         cache_unlocked=True,
     )
     assert t2_claude_both[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
@@ -476,7 +476,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
         host_sys,
         provider="bedrock",
         cache=True,
-        unlocked_skills=["optimization_prompt_rewriter"],
+        unlocked_skills=["optimization_prompt_compressor"],
     )
     assert t2_bedrock[:2] == t1_bedrock
     assert len(t2_bedrock) == 3 and "text" in t2_bedrock[2]
@@ -486,7 +486,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
         provider="bedrock",
         cache=True,
         cache_ttl="1h",
-        unlocked_skills=["optimization_prompt_rewriter"],
+        unlocked_skills=["optimization_prompt_compressor"],
         cache_unlocked=True,
     )
     assert t2_bedrock_both[1] == {"cachePoint": {"type": "default", "ttl": "1h"}}
@@ -499,7 +499,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
             host_sys,
             provider=prov,
             cache=True,
-            unlocked_skills=["optimization_prompt_rewriter"],
+            unlocked_skills=["optimization_prompt_compressor"],
         )
         assert len(t1_oai) == 1 and t1_oai[0]["role"] == "system"
         assert len(t2_oai) == 2 and t2_oai[0] == t1_oai[0]
@@ -511,7 +511,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
         host_sys,
         provider="gemini",
         cache=True,
-        unlocked_skills=["optimization_prompt_rewriter"],
+        unlocked_skills=["optimization_prompt_compressor"],
     )
     assert t1_gem == [{"text": t1_claude[0]["text"]}]
     assert len(t2_gem) == 2 and t2_gem[0] == t1_gem[0]
@@ -539,7 +539,7 @@ def test_skill_context_system_blocks_progressive_disclosure_and_immutability():
 
 def test_skill_context_prefix_fingerprint_all_providers():
     ctx = SkillContext(
-        skills=["security/prompt_injection_firewall", "optimization/prompt_rewriter"],
+        skills=["security/prompt_injection_firewall", "optimization/prompt_compressor"],
         mode="brief",
     )
     seen = {}
@@ -584,7 +584,7 @@ def test_cross_process_pythonhashseed_prefix_determinism():
         "ctx = SkillContext(\n"
         "    skills={\n"
         "        'security/prompt_injection_firewall',\n"
-        "        'optimization/prompt_rewriter',\n"
+        "        'optimization/prompt_compressor',\n"
         "        'monitoring/token_limiter',\n"
         "    },\n"
         "    mode='brief',\n"
@@ -600,7 +600,7 @@ def test_cross_process_pythonhashseed_prefix_determinism():
         "            provider='claude',\n"
         "            cache=True,\n"
         "            unlocked_skills={\n"
-        "                'optimization_prompt_rewriter',\n"
+        "                'optimization_prompt_compressor',\n"
         "                'monitoring_token_limiter',\n"
         "            },\n"
         "        )\n"
@@ -630,7 +630,7 @@ def test_cross_process_pythonhashseed_prefix_determinism():
 
 def test_prompt_caching_edge_cases_gemini_strict_and_empty_blocks():
     ctx = SkillContext(
-        skills=["optimization/prompt_rewriter"],
+        skills=["optimization/prompt_compressor"],
         mode="tools_only",
     )
     # Empty system + tools_only -> [] when no unlocked skills, [Block 1] when unlocked
@@ -639,7 +639,7 @@ def test_prompt_caching_edge_cases_gemini_strict_and_empty_blocks():
         "",
         provider="claude",
         cache=True,
-        unlocked_skills=["optimization_prompt_rewriter"],
+        unlocked_skills=["optimization_prompt_compressor"],
     )
     assert len(unlocked_only) == 1
     assert "cache_control" not in unlocked_only[0]
@@ -661,4 +661,6 @@ def test_prompt_caching_edge_cases_gemini_strict_and_empty_blocks():
     pytest.importorskip("google.genai")
     gem_tools = ctx.tools("gemini", cache=True)
     assert len(gem_tools) == 1
-    assert gem_tools[0].function_declarations[0].name == "optimization_prompt_rewriter"
+    assert (
+        gem_tools[0].function_declarations[0].name == "optimization_prompt_compressor"
+    )

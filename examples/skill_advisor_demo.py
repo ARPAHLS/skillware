@@ -102,14 +102,14 @@ def main() -> None:
         {"source_text": sample_text},
     )
     rw_out = ctx.execute(
-        "optimization_prompt_rewriter",
-        {"raw_text": sample_text, "compression_aggression": "low"},
+        "optimization_prompt_compressor",
+        {"text": sample_text, "mode": "lossless"},
     )
     print(
         f"    Executed security/prompt_injection_firewall -> keys={sorted(fw_out.keys())[:4]}"
     )
     print(
-        f"    Executed optimization/prompt_rewriter -> keys={sorted(rw_out.keys())[:4]}"
+        f"    Executed optimization/prompt_compressor -> keys={sorted(rw_out.keys())[:4]}"
     )
     print("\nSkill advisor router demo completed successfully.")
 
