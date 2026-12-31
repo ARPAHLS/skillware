@@ -1,0 +1,21 @@
+{
+  "name": "Token OHLCV Feed",
+  "description": "Normalized OHLCV candles for crypto tokens and DEX pools.",
+  "issuer": {
+    "name": "latentloop712",
+    "email": "anandswati712@gmail.com",
+    "github": "latentloop712"
+  },
+  "icon": "candlestick-chart",
+  "color": "blue",
+  "ui_schema": {
+    "type": "card",
+    "fields": [
+      {"key": "status", "label": "Status", "type": "status_badge"},
+      {"key": "source", "label": "Source", "type": "badge"},
+      {"key": "pair", "label": "Pair", "type": "text"},
+      {"key": "interval", "label": "Interval", "type": "badge"},
+      {"key": "candles_count", "label": "Candles", "type": "number"}
+    ]
+  }
+}
