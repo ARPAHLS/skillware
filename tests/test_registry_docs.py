@@ -506,7 +506,11 @@ def _without_skill_history(text: str) -> str:
 
 def test_no_legacy_google_generativeai_sdk():
     """Code, examples and docs use `google-genai` only; CHANGELOG.md and skill history may name the old SDK (#530)."""
-    paths = [REPO_ROOT / name for name in LEGACY_SDK_SCAN_FILES]
+    paths = [
+        REPO_ROOT / name
+        for name in LEGACY_SDK_SCAN_FILES
+        if (REPO_ROOT / name).is_file()  # a retired file (say requirements.txt) is skipped
+    ]
     for folder in LEGACY_SDK_SCAN_DIRS:
         paths.extend(
             path
